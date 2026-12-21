@@ -1,8 +1,10 @@
 """FastAPI app: login, dashboard API, PWA files."""
 
+import base64
 import logging
 import os
 import socket
+import secrets
 import threading
 import re
 import time
@@ -10,7 +12,7 @@ from urllib.parse import urlparse
 
 import psutil
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -142,8 +144,30 @@ def require_session(request: Request):
 
 # ---------------------------------------------------------------- pages
 
+_STYLE_TAG = re.compile(r'<link rel="stylesheet" href="/static/style\.css">')
+_SCRIPT_TAG = re.compile(r'<script src="/static/([\w-]+\.js)(?:\?[^"]*)?"></script>')
+_LOGO_SRC = 'src="/static/icons/peek.svg"'
+
+
 def _page(name):
-    return FileResponse(config.STATIC_DIR / name, headers={"Cache-Control": "no-cache"})
+    # CSS/JS/logo go inside the HTML: a <script src> can't send ngrok-skip-browser-warning, so once
+    # ngrok's 7-day cookie lapses (never renewed inside the installed app) it gets ngrok's warning page.
+    static = config.STATIC_DIR
+    html = (static / name).read_text(encoding="utf-8")
+    nonce = secrets.token_urlsafe(16)
+
+    def script(m):
+        code = (static / m.group(1)).read_text(encoding="utf-8").replace("</script", "<\\/script")
+        return f'<script nonce="{nonce}">{code}</script>'
+
+    html = _STYLE_TAG.sub(lambda m: f'<style nonce="{nonce}">{(static / "style.css").read_text(encoding="utf-8")}</style>', html)
+    html = _SCRIPT_TAG.sub(script, html)
+    html = html.replace("<script>", f'<script nonce="{nonce}">')
+    logo = base64.b64encode((static / "icons" / "peek.svg").read_bytes()).decode()
+    html = html.replace(_LOGO_SRC, f'src="data:image/svg+xml;base64,{logo}"')
+    csp = CSP.replace("script-src 'self'", f"script-src 'self' 'nonce-{nonce}'") \
+             .replace("style-src 'self'", f"style-src 'self' 'nonce-{nonce}'")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache", "Content-Security-Policy": csp})
 
 
 @app.get("/ngrok/callback/error")

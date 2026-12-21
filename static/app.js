@@ -14,10 +14,10 @@ async function api(path, opts = {}) {
   let res;
   try {
     res = await fetch(path, {
-      credentials: "same-origin",
+      credentials: "include",
       signal: ctrl.signal,
       ...opts,
-      headers: opts.body ? { "Content-Type": "application/json", ...(opts.headers || {}) } : opts.headers,
+      headers: { "ngrok-skip-browser-warning": "1", ...(opts.body ? { "Content-Type": "application/json" } : {}), ...(opts.headers || {}) },
     });
   } finally { clearTimeout(timer); }
   if (["ERR_NGROK_3200", "ERR_NGROK_3004", "ERR_NGROK_8012"].includes(res.headers.get("ngrok-error-code"))) {
