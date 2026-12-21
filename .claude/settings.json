@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "deny": [
+      "Read(./config.json)",
+      "Read(./data/**)",
+      "Read(./**/*.pem)",
+      "Read(./guardian.log*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" check_js.py",
+            "timeout": 30,
+            "statusMessage": "Checking JavaScript syntax"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" pre_push_check.py",
+            "timeout": 180,
+            "statusMessage": "Checking before push: secrets scan and tests"
+          }
+        ]
+      }
+    ]
+  }
+}

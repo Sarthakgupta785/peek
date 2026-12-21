@@ -10,7 +10,7 @@ turns on, wakes up, or when someone opens WhatsApp, or types the wrong dashboard
 
 > If other people use this computer, tell them it's monitored.
 
-> **New here?** Follow the easy [install guide](INSTALL.md).
+> **New here?** Follow the easy [install guide](INSTALL.md): with Claude Code or by yourself, on Windows, Mac or Linux.
 > **Beta testers:** after installing, use [TESTING.md](TESTING.md).
 > **Claude Code / AI assistants installing this:** follow [skills/install-peek/SKILL.md](skills/install-peek/SKILL.md).
 

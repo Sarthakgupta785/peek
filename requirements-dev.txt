@@ -1,0 +1,4 @@
+# Only needed to run the automated tests (python -m pytest tests). Peek itself does not use these.
+-r requirements.txt
+pytest>=8
+httpx>=0.27
