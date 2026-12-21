@@ -24,7 +24,6 @@ PHOTO_DIR = config.DATA_DIR / "intruders"
 LOCAL_LOGON_TYPES = {"2", "7", "11"}
 _state = {"supported": sys.platform in ("win32", "darwin"), "watching": False, "error": None, "camera": None}
 
-
 def status():
     return dict(_state)
 
@@ -97,13 +96,9 @@ def _shared_mode_photos(count):
     return out
 
 
-def take_photos(count=2, gap=0.8):
-    """Returns a list of JPEG bytes from the default webcam (empty if no camera)."""
+def _open_camera():
+    """Open the first working webcam. Returns (cv2.VideoCapture, backend_info) or (None, reason)."""
     import cv2
-
-    cap = None
-    # Windows exposes the same webcam through several routes and numbers; use the first that
-    # actually returns a frame.
     if sys.platform == "darwin":
         backends = (cv2.CAP_AVFOUNDATION, cv2.CAP_ANY)
     else:
@@ -113,26 +108,30 @@ def take_photos(count=2, gap=0.8):
             try:
                 c = cv2.VideoCapture(index, backend)
                 if c.isOpened() and c.read()[0]:
-                    cap = c
-                    break
+                    c.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                    c.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+                    return c, f"{backend}:{index}"
                 c.release()
             except Exception:
                 pass
-        if cap is not None:
-            break
+    return None, "no camera found"
+
+
+def take_photos(count=2, gap=0.8):
+    """Returns a list of JPEG bytes from the default webcam (empty if no camera)."""
+    import cv2
+    cap, info = _open_camera()
     if cap is None:
         photos = _shared_mode_photos(count)
         _state["camera"] = "ok" if photos else busy_reason()
         return photos
     photos = []
     try:
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-        for _ in range(12):          # let auto-exposure settle
+        for _ in range(4):
             cap.read()
         for i in range(count):
             ok, frame = cap.read()
-            if ok and frame is not None and frame.mean() > 8:   # skip an all-black frame
+            if ok and frame is not None and frame.mean() > 8:
                 ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                 if ok:
                     photos.append(jpg.tobytes())
@@ -144,7 +143,7 @@ def take_photos(count=2, gap=0.8):
         photos = _shared_mode_photos(count)
     if photos:
         _state["camera"] = "ok"
-    elif camera_users():               # Windows hands a second app blank frames while one app has it
+    elif camera_users():
         _state["camera"] = busy_reason()
     else:
         _state["camera"] = ("the camera gave only a blank picture - another app is probably using it, "
@@ -184,6 +183,31 @@ def load_photo(pid):
     return secretbox.unprotect(path.read_text()) if path.exists() else None
 
 
+def delete_photo(pid):
+    """Delete a single intruder photo and its metadata. Returns True if deleted."""
+    if not re.fullmatch(r"\d{8}-\d{6}-\d", pid or ""):
+        return False
+    deleted = False
+    for ext in ("bin", "txt"):
+        path = PHOTO_DIR / f"{pid}.{ext}"
+        if path.exists():
+            path.unlink()
+            deleted = True
+    return deleted
+
+
+def delete_all_photos():
+    """Delete all intruder photos. Returns count deleted."""
+    if not PHOTO_DIR.exists():
+        return 0
+    count = 0
+    for f in PHOTO_DIR.iterdir():
+        f.unlink(missing_ok=True)
+        if f.suffix == ".bin":
+            count += 1
+    return count
+
+
 def _cleanup(days=30):
     if PHOTO_DIR.exists():
         cutoff = time.time() - days * 86400
@@ -193,19 +217,21 @@ def _cleanup(days=30):
 
 
 def handle_failure(user, logon_type, reason=""):
-    """A wrong password was typed at this PC: photograph, store, alert."""
+    """A wrong password was typed at this PC: alert instantly, then photograph."""
     kind = {"2": "sign-in", "7": "unlock", "11": "sign-in"}.get(logon_type, "sign-in")
     who = f"Wrong password/PIN on the Windows {kind} screen" + (f" for '{user}'" if user else "")
+    events.add("intruder", "Someone typed a wrong Windows password at your PC",
+               f"{who} at {clock(time.time())}. Capturing photo...")
     photos = []
     from . import examguard
-    if config.get("intruder_photos") and not examguard.active():   # never touch the camera during an exam
+    if config.get("intruder_photos") and not examguard.active():
         try:
             photos = take_photos()
         except Exception as exc:
             log.warning("Webcam capture failed: %s", exc)
             _state["camera"] = str(exc)
     note = ""
-    if not photos and not examguard.active():   # camera busy: a screenshot still shows what's on screen
+    if not photos and not examguard.active():
         note = f" Camera photo failed ({_state.get('camera')}), so a screenshot was saved instead."
         try:
             from .platforms import current as platform
@@ -213,10 +239,10 @@ def handle_failure(user, logon_type, reason=""):
         except Exception as exc:
             log.warning("Fallback screenshot failed: %s", exc)
     ids = save_photos(photos, who) if photos else []
-    body = f"{who} at {clock(time.time())}."
-    body += (f" {len(ids)} image(s) saved - open Peek > Actions to see them." + note) if ids \
-        else " No photo could be taken."
-    events.add("intruder", "Someone typed a wrong Windows password at your PC", body)
+    if ids:
+        events.add("intruder_photo", "Intruder photo captured",
+                   f"{len(ids)} image(s) saved - open Peek > Actions to see them." + note,
+                   notify=False)
 
 
 # ---------------------------------------------------------------- Security log watcher
@@ -291,7 +317,7 @@ def _watch():
                 warned = True
             time.sleep(60 if denied else 30)   # `first` stays True: old failures won't alert later
             continue
-        time.sleep(3)
+        time.sleep(2)
 
 
 # ---------------------------------------------------------------- macOS: failed unlocks from the unified log

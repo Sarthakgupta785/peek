@@ -495,6 +495,19 @@ def intruder_photo(pid: str):
     return _image_response(jpg, "image/png" if jpg[1:4] == b"PNG" else "image/jpeg")
 
 
+@app.delete("/api/intruders/{pid}", dependencies=[Depends(require_session), Depends(require_pin)])
+def intruder_delete(pid: str):
+    if not intruder.delete_photo(pid):
+        raise HTTPException(404, "Photo not found")
+    return {"ok": True}
+
+
+@app.delete("/api/intruders", dependencies=[Depends(require_session), Depends(require_pin)])
+def intruder_delete_all():
+    count = intruder.delete_all_photos()
+    return {"ok": True, "deleted": count}
+
+
 @app.get("/api/shot-key-id", dependencies=[Depends(require_session)])
 def shot_key_id():
     """Lets a phone check it typed the right screenshot key (only a hash-derived ID, not the key)."""
