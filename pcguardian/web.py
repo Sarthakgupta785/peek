@@ -2,6 +2,7 @@
 
 import base64
 import logging
+import math
 import os
 import socket
 import secrets
@@ -137,6 +138,15 @@ def _alert_unknown_visitor(request: Request):
     events.add("visitor", "Someone opened the login page", f"From {who(request)}.")
 
 
+async def _json_obj(request: Request):
+    """The JSON body as a dict; anything else (bad JSON, a list, a number) counts as an empty form."""
+    try:
+        data = await request.json()
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def require_session(request: Request):
     if not auth.valid_session(request.cookies.get(auth.COOKIE_NAME)):
         raise HTTPException(status_code=401, detail="Not logged in")
@@ -244,10 +254,7 @@ async def login(request: Request):
     if remaining:
         return JSONResponse({"error": f"Too many wrong tries. Try again in {remaining // 60 + 1} min."},
                             status_code=429)
-    try:
-        data = await request.json()
-    except Exception:
-        data = {}
+    data = await _json_obj(request)
     password = str(data.get("password", ""))
     if not auth.password_is_set():
         return JSONResponse({"error": "No password set. Run: python guardian.py --set-password"},
@@ -298,7 +305,10 @@ def logout(request: Request):
 def logout_all(request: Request):
     _announce(request, "all phones were logged out of Peek")
     auth.delete_all_sessions()
-    events.add("logout_all", "All dashboard sessions were logged out", notify=False)
+    push.remove_all_subscriptions()     # a device that got in must not keep receiving alerts
+    events.add("logout_all", "All dashboard sessions were logged out",
+               "Notifications were turned off on every device too. Turn them on again on each phone.",
+               notify=False)
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(auth.COOKIE_NAME, path="/")
     resp.delete_cookie(auth.DEVICE_COOKIE, path="/")
@@ -350,6 +360,8 @@ def overview(request: Request, response: Response):
 
 @app.get("/api/metrics", dependencies=[Depends(require_session)])
 def metrics(hours: float = 24):
+    if not math.isfinite(hours):
+        hours = 24
     hours = min(max(hours, 1), 24 * 30)
     since = int(time.time() - hours * 3600)
     bucket = max(60, int(hours * 3600 / 300))
@@ -388,7 +400,7 @@ async def require_pin(request: Request):
     if not auth.pin_is_set():
         return
     try:
-        pin = (await request.json()).get("pin")
+        pin = (await _json_obj(request)).get("pin")
     except Exception:
         pin = None
     if auth.lockout_remaining():
@@ -550,7 +562,7 @@ async def require_code(request: Request, what: str):
     if auth.lockout_remaining():
         raise HTTPException(429, "Too many wrong tries. Wait and try again.")
     try:
-        code = (await request.json()).get("code")
+        code = (await _json_obj(request)).get("code")
     except Exception:
         code = None
     if not auth.check_totp(code):
@@ -567,7 +579,7 @@ POWER_DELAY = 30   # seconds of on-screen warning before the PC shuts down / res
 @app.post("/api/power", dependencies=[Depends(require_session), Depends(require_pin)])
 async def power(request: Request):
     """Shut down or restart the PC (PIN + authenticator code), or cancel a pending one."""
-    data = await request.json()
+    data = await _json_obj(request)
     action = data.get("action")
     if action not in ("shutdown", "restart", "cancel"):
         raise HTTPException(400, "Unknown action")
@@ -644,7 +656,7 @@ async def evidence_export(request: Request):
     if auth.lockout_remaining():
         raise HTTPException(429, "Too many wrong tries. Wait and try again.")
     try:
-        password = str((await request.json()).get("password", ""))
+        password = str((await _json_obj(request)).get("password", ""))
     except Exception:
         password = ""
     if not (password and auth.check_password(password)):
@@ -677,7 +689,7 @@ def get_settings():
 
 @app.post("/api/settings", dependencies=[Depends(require_session), Depends(notice_gate)])
 async def save_settings(request: Request):
-    data = await request.json()
+    data = await _json_obj(request)
     apps = data.get("watched_apps")
     if not isinstance(apps, list):
         raise HTTPException(400, "watched_apps must be a list")
@@ -708,27 +720,27 @@ def push_key():
 
 @app.post("/api/push/subscribe", dependencies=[Depends(require_session)])
 async def push_subscribe(request: Request):
-    sub = await request.json()
+    sub = await _json_obj(request)
     try:
         push.add_subscription(sub, request.headers.get("User-Agent", ""))
     except ValueError:
         raise HTTPException(400, "Bad subscription")
-    events.add("push_on", "Notifications turned on for a device", f"From {who(request)}.",
-               notify=False)
+    events.add("push_on", "Notifications turned on for a new device",
+               f"From {who(request)}. If this wasn't you, tap Log out all in Settings.")
     push.queue_push("Notifications are on", "This device will get Peek alerts.", tag="test")
     return {"ok": True}
 
 
 @app.post("/api/push/unsubscribe", dependencies=[Depends(require_session)])
 async def push_unsubscribe(request: Request):
-    data = await request.json()
+    data = await _json_obj(request)
     push.remove_subscription(str(data.get("endpoint", "")))
     return {"ok": True}
 
 
 @app.post("/api/push/status", dependencies=[Depends(require_session)])
 async def push_status(request: Request):
-    data = await request.json()
+    data = await _json_obj(request)
     count = db.query_one("SELECT COUNT(*) AS n FROM push_subs")["n"]
     return {"subscribed": push.has_subscription(str(data.get("endpoint", ""))), "devices": count}
 

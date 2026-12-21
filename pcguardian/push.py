@@ -57,10 +57,38 @@ def public_key():
     return _public_key_b64 or ensure_vapid_keys()
 
 
+# Real browser push services. Anything else is refused, so a stolen session can't send the owner's
+# alerts to its own server or make the PC call addresses inside the home network (SSRF).
+PUSH_HOSTS = ("fcm.googleapis.com", "android.googleapis.com",          # Chrome, Edge on Android
+              ".push.apple.com",                                        # Safari on iPhone, iPad, Mac
+              ".push.services.mozilla.com",                             # Firefox
+              ".notify.windows.com")                                    # Edge on Windows
+
+
+def allowed_endpoint(endpoint):
+    from urllib.parse import urlsplit
+    if not isinstance(endpoint, str) or len(endpoint) > 1000:
+        return False
+    try:
+        u = urlsplit(endpoint)
+        host = (u.hostname or "").lower()
+        port = u.port
+    except ValueError:
+        return False
+    if u.scheme != "https" or port not in (None, 443) or u.username or u.password:
+        return False
+    return any(host == h.lstrip(".") or (h.startswith(".") and host.endswith(h)) for h in PUSH_HOSTS)
+
+
 def add_subscription(sub, user_agent=""):
-    endpoint = sub.get("endpoint")
-    if not endpoint or not sub.get("keys"):
+    if not isinstance(sub, dict):
         raise ValueError("bad subscription")
+    endpoint = sub.get("endpoint")
+    keys = sub.get("keys")
+    if not allowed_endpoint(endpoint) or not isinstance(keys, dict) \
+            or not all(isinstance(keys.get(k), str) and 0 < len(keys[k]) < 200 for k in ("p256dh", "auth")):
+        raise ValueError("bad subscription")
+    sub = {"endpoint": endpoint, "keys": {"p256dh": keys["p256dh"], "auth": keys["auth"]}}
     db.execute(
         "INSERT INTO push_subs(endpoint, sub_json, created, user_agent) VALUES(?,?,?,?) "
         "ON CONFLICT(endpoint) DO UPDATE SET sub_json=excluded.sub_json, user_agent=excluded.user_agent",
@@ -69,6 +97,10 @@ def add_subscription(sub, user_agent=""):
 
 def remove_subscription(endpoint):
     db.execute("DELETE FROM push_subs WHERE endpoint=?", (endpoint,))
+
+
+def remove_all_subscriptions():
+    db.execute("DELETE FROM push_subs")
 
 
 def has_subscription(endpoint):
@@ -86,6 +118,10 @@ def _send_one(sub_row, payload):
     from pywebpush import WebPushException, webpush
 
     sub = json.loads(sub_row["sub_json"])
+    if not allowed_endpoint(sub.get("endpoint")):    # e.g. saved before this check existed
+        log.warning("Removing a push subscription that isn't a real push service")
+        remove_subscription(sub_row["endpoint"])
+        return True
     try:
         webpush(
             subscription_info=sub,

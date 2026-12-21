@@ -1,121 +1,205 @@
-# Peek
+<div align="center">
 
-See what your computer is doing from your phone, especially while you're away. Get an alert when it
-turns on, wakes up, or when someone opens WhatsApp, or types the wrong dashboard password.
+# 👁️ Peek
 
-- **Free.** Python, ngrok's free plan and the browser's own push service.
-- **Private.** It runs on your computer, the data stays in a SQLite file there, and the dashboard
-  sits behind Google sign-in limited to your Gmail, plus your Peek password.
-- **Windows, macOS and Linux.** Docker works for Linux servers.
+**Your computer, in your pocket.**
+See what your PC is doing from your phone, get an alert the moment something happens, and act on it: lock it, take a screenshot, or shut it down.
 
-> If other people use this computer, tell them it's monitored.
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-2563eb)
+![Self-hosted](https://img.shields.io/badge/self--hosted-your%20PC%20only-16a34a)
+![Cost](https://img.shields.io/badge/cost-free-16a34a)
+![Tests](https://img.shields.io/badge/automated%20tests-59%20passing-16a34a)
+![Attack tested](https://img.shields.io/badge/attack%20tested-47%20of%2047%20defended-16a34a)
+![License](https://img.shields.io/badge/license-MIT-64748b)
 
-> **New here?** Follow the easy [install guide](INSTALL.md): with Claude Code or by yourself, on Windows, Mac or Linux.
-> **Beta testers:** after installing, use [TESTING.md](TESTING.md).
-> **Claude Code / AI assistants installing this:** follow [skills/install-peek/SKILL.md](skills/install-peek/SKILL.md).
+[**Install**](INSTALL.md) · [Features](#-what-peek-does) · [Security](#-security-by-design) · [Attack tested](#-tested-by-cyberattacks) · [FAQ](#-known-limits) · [Roadmap](#-roadmap)
 
-## What it does (v1)
+</div>
+
+---
+
+## Why Peek
+
+You leave your laptop at home, in a hostel room or at the office. Was it turned on while you were away? Did someone open WhatsApp, or guess your password? Peek answers those questions on your phone, live.
+
+- **🔒 Private.** Peek runs on *your* computer. Your data stays in a file on that computer. There is no Peek server, no account and no cloud.
+- **💸 Free.** It's built on Python, ngrok's free plan and your browser's own push notifications.
+- **📱 No app store.** Peek is a web app (PWA). Open the link on your phone and add it to your home screen.
+- **🛡️ Locked down.** Google sign-in limited to your Gmail, then your Peek password, then a 2FA code, then a PIN for risky actions.
+
+> Peek is for **your own** computer. If other people use it, tell them it's monitored. Peek shows "This PC is monitored" after every sign-in.
+
+## 🚀 Install in 15 to 20 minutes
 
 | | |
 |---|---|
-| **Overview** | Computer name, uptime, "someone is using it now" or "idle for X", CPU, RAM, disk and battery, top 5 apps by memory, which watched apps are open |
-| **Charts** | CPU, RAM and network for the last 6 hours, 24 hours or 7 days (sampled every 30 seconds) |
-| **Timeline** | Every event, newest first |
-| **Actions** | Screenshot of all monitors, lock the screen |
-| **Settings** | Edit the watched apps, search running processes, turn phone notifications on or off |
-| **Alerts** | Turned on (plus how it was last shut down: normal, restart by whom, or power cut/crash), woke from sleep (and how long it slept), watched app opened or closed, wrong password, new login |
+| **With Claude Code** (easiest) | Type `install https://github.com/Sarthakgupta785/peek` in Claude Code. Claude does the setup. You type your passwords yourself, so Claude never sees them. |
+| **By yourself** | Run `setup.bat` on Windows, or `bash setup.sh` on Mac and Linux. Then connect your phone with ngrok. |
 
-Idle detection only reads *the time since* the last key press or mouse move. It never records what
-was typed.
+👉 The full step-by-step guide is in **[INSTALL.md](INSTALL.md)**. It covers Windows, Mac and Linux, with or without Claude.
 
-### Feature support by platform
+Beta testers: see [TESTING.md](TESTING.md). AI assistants: follow [skills/install-peek/SKILL.md](skills/install-peek/SKILL.md).
+
+## ✨ What Peek does
+
+### See
+
+| | |
+|---|---|
+| **Overview** | Computer name, uptime, "someone is using it now" or "idle for 12 min", CPU, RAM, disk, battery, the top apps, and which watched apps are open |
+| **Charts** | CPU, RAM and network for the last 6 hours, 24 hours or 7 days |
+| **Timeline** | Every event, newest first, sealed so nobody can quietly change it |
+| **Screenshot** | All monitors, end-to-end encrypted. Only your phone can open it |
+| **Camera photo** | One webcam photo, end-to-end encrypted |
+
+### Get alerted
+
+Peek sends a push notification when:
+- the PC turns on, along with how it was last shut down (normal, restart, or power cut or crash)
+- it wakes from sleep, and how long it slept
+- a watched app opens or closes (for example WhatsApp or Chrome)
+- someone types a wrong Peek password, a new device logs in, or a new device starts receiving your alerts
+- someone types a wrong password on the **Windows lock screen**. Peek also takes **intruder photos** with the webcam.
+
+### Act
+
+| Action | What it needs |
+|---|---|
+| Lock the screen | Your PIN |
+| Screenshot or camera photo | Your PIN |
+| Shut down or restart (you can cancel it) | Your PIN and a fresh 2FA code |
+| Turn Peek off | A fresh 2FA code |
+| Export the evidence file | Your password and a fresh 2FA code |
+
+**Every remote action is shown on the PC.** A notice tells whoever is at the PC what was done and from which device. If Peek can't show that notice, it refuses to do the action.
+
+### What makes Peek different
+
+- **🧾 Tamper-evident log.** Every event is chained with a secret key, and your phone keeps signed checkpoints. If anyone edits, deletes, inserts or reorders an event, or cuts off the newest events, Peek reports it. Check it any time with `verify-log`.
+- **📦 Court-ready evidence export.** One ZIP holds the events, the signed checkpoints and a small verifier script. Anyone, such as a teacher, a hostel warden or the police, can check it offline with plain Python. If the file has been changed, the check says **NOT TRUSTWORTHY**.
+- **🎓 Exam safe.** Before an online exam, run `pause-peek` and nothing of Peek or ngrok runs until you resume it. If an exam app (Safe Exam Browser or proctoring software) starts while Peek is running, Peek switches the remote link off and refuses screenshots until the exam app closes.
+- **👀 Idle detection without spying.** Peek only reads *how long ago* a key was pressed. It never records what was typed.
+
+### Works on
 
 | Feature | Windows | macOS | Linux desktop | Docker (Linux) |
 |---|:-:|:-:|:-:|:-:|
 | Stats, charts, watched apps, wake and boot alerts, push | ✅ | ✅ | ✅ | ✅ |
+| Tamper-evident log and evidence export | ✅ | ✅ | ✅ | ✅ |
 | Idle detection | ✅ | ✅ | — | — |
-| Camera photo / intruder photos | ✅ | ✅ | — | — |
-| Shut down / restart (with cancel) | ✅ | ✅ | — | — |
+| Camera photo and intruder photos | ✅ | ✅ | — | — |
+| Shut down and restart (with cancel) | ✅ | ✅ | — | — |
 | Secrets encrypted at rest | ✅ DPAPI | ✅ Keychain | — | — |
 | Screenshot | ✅ | ✅ (needs Screen Recording permission) | — | — |
 | Lock screen | ✅ | ✅ (sleeps the display) | — | — |
 | Why it last shut down | ✅ (Event Log) | ✅ (shutdown cause) | — | — |
 
-**Why not Docker on Windows or Mac?** Docker Desktop runs containers inside a hidden Linux VM. A
-container there sees the VM, not your computer, so it can't see your apps, screen or keyboard
-activity. Use the normal install on those systems.
+**Why not Docker on Windows or Mac?** Docker Desktop runs containers inside a hidden Linux VM. A container there sees the VM, not your computer, so use the normal install on those systems.
 
----
-
-## Install with Claude Code (easiest)
-
-In Claude Code, type:
+## 🧱 How it works
 
 ```
-install https://github.com/Sarthakgupta785/peek
+ Your phone (PWA)  ──HTTPS──▶  ngrok + Google sign-in (only your Gmail)  ──▶  Peek on 127.0.0.1
+        ▲                                                                       │
+        └──────────── encrypted push alerts (Google / Apple / Mozilla / Microsoft) ◀┘
 ```
 
-Claude clones the repo and follows [the install skill](skills/install-peek/SKILL.md). It
-will ask you to type the dashboard password yourself in a terminal window. Claude never sees it.
+- Peek is a small Python server (FastAPI) that listens **only on 127.0.0.1**, so nothing on your network can reach it directly.
+- ngrok gives it a private HTTPS address. Google sign-in, limited to your Gmail, stands in front of that address before any request reaches Peek.
+- Data is kept in a SQLite file on your PC. Peek starts at login with no window and restarts itself if it stops.
 
-You can also add it as a plugin so "install Peek", "update Peek" and "Peek
-isn't working" work from any folder:
+## 🛡️ Security by design
 
-```
-/plugin marketplace add Sarthakgupta785/peek
-/plugin install peek@peek
-```
+| Layer | What protects you |
+|---|---|
+| **Getting in** | Google sign-in (only your Gmail), then your Peek password, then an authenticator (2FA) code |
+| **Passwords and codes** | The password and PIN are stored as salted scrypt hashes. A 2FA code works only once. After 5 wrong tries, logins lock for 5 minutes, then 30 minutes, then 2 hours |
+| **Risky actions** | A PIN for lock, screenshot and camera. 5 wrong PINs log that device out. Shutdown, restart and turning Peek off also need a fresh 2FA code |
+| **Sessions** | A 256-bit random cookie (HttpOnly, Secure, SameSite=Lax), stored only as a hash. "Log out all" ends every session and turns notifications off on every device |
+| **Your data** | Screenshots and photos are end-to-end encrypted. Secrets are encrypted at rest (Windows DPAPI or the macOS Keychain) |
+| **Web attacks** | A strict Content Security Policy with nonces, CSRF checks, no CORS, anti-clickjacking headers and `no-store` caching |
+| **Alerts** | Alerts only go to real push services (Google, Apple, Mozilla, Microsoft). You get an alert when a new device starts receiving them |
+| **Transparency** | Every remote action is shown on the PC. Every event goes into the tamper-evident log |
+| **Your repo** | `config.json`, `data/` and `guardian.log` are never committed. A pre-push check scans for secrets and runs the tests before every push |
 
----
+## 🧪 Tested by cyberattacks
 
-## Install by hand
+Peek wasn't only reviewed on paper. **It was attacked.** On 21 December 2026, a script ran 50 real attacks against an isolated copy of Peek with throwaway passwords. In that copy, lock, shutdown and camera were replaced with harmless fakes.
 
-### 1. Install Python
+| Round | Attacks | Defended | Problems | Design notes |
+|---|:-:|:-:|:-:|:-:|
+| Round 1 | 47 | 39 | 4 (2 medium, 2 low) | 4 |
+| **Round 2, after the fixes** | **50** | **47** | **0** | 3 |
 
-- **Windows:** download Python 3.12 or newer from <https://www.python.org/downloads/>. On the first
-  installer screen, tick **"Add python.exe to PATH"**.
-- **macOS:** get it from <https://www.python.org/downloads/macos/>, or run `brew install python`.
-- **Linux:** `sudo apt install python3 python3-venv` (or your distro's equivalent).
+**No attack reached lock, shutdown, camera or turn-off, in either round.**
 
-### 2. Download Peek and run setup
+<details>
+<summary><b>What was attacked</b> (click to open)</summary>
 
-Download this repo (green **Code** button, then **Download ZIP**) and unzip it somewhere permanent,
-for example `C:\peek` or `~/peek`.
+- **Login:**
+  - password brute force, including the right password tried after the lockout
+  - guessed and replayed 2FA codes
+  - SQL and NoSQL injection
+  - cookie theft
+  - forged, reused and logged-out sessions
+  - a stolen database file
+- **PIN and 2FA gates:**
+  - PIN brute force
+  - shutdown without a 2FA code, or with a guessed one
+  - a command injected into the power action
+  - turning Peek off remotely
+- **Cross-site attacks:**
+  - CSRF in 5 forms
+  - CORS data theft
+  - clickjacking
+  - XSS with no nonce
+  - cached private data
+  - hidden API docs
+  - stack-trace leaks
+- **Files and injection:**
+  - 11 path-traversal variants
+  - photo IDs used to reach other files
+  - SQL injection in query parameters
+  - stored XSS
+  - `NaN` inputs
+  - a 20 MB request
+- **Push alerts:**
+  - sending alerts to an attacker's server (SSRF)
+  - look-alike push addresses
+  - keeping access after "log out all"
+- **Evidence:**
+  - editing or deleting events in the database
+  - forging the exported evidence file
 
-- **Windows:** double-click **`setup.bat`**.
-- **macOS / Linux:** open Terminal in the folder and run `bash setup.sh`.
+</details>
 
-Setup does these steps:
-1. Creates a private Python environment (`.venv`) and installs the packages.
-2. Asks you to choose a **dashboard password**, typed twice.
-3. Makes Peek start when you log in, with no window, and restart if it stops:
-   - **Windows:** a Task Scheduler task named "Peek".
-   - **macOS:** a LaunchAgent (`~/Library/LaunchAgents/com.pcguardian.agent.plist`).
-   - **Linux:** a systemd user service (`pc-guardian`).
-If Windows says it couldn't register the task, right-click `setup.bat` and choose **Run as
-administrator**.
+**What round 1 found, and how it was fixed:**
 
-### 3. Connect your phone with ngrok
+| # | Severity | Problem | Fix |
+|---|---|---|---|
+| F1 | Medium | With a stolen session, alerts could be sent to any server, including addresses inside your home network | Alerts now go only to the real push services |
+| F2 | Medium | "Log out all" didn't remove alert devices, and a new alert device didn't notify you | "Log out all" now removes them all, and a new device sends you an alert |
+| F3 | Low | A login body that isn't a JSON object crashed the request and didn't count toward the lockout | It now counts as a wrong try |
+| F4 | Low | `hours=nan` crashed the chart request | Numbers that aren't finite are rejected |
 
-ngrok gives Peek a private-to-you HTTPS address, with nothing to install on the phone.
+Each fix has an automated test that fails on the old code and passes on the new code.
 
-1. Create a free account at <https://dashboard.ngrok.com/signup> and install ngrok
-   (`winget install Ngrok.Ngrok`, then `ngrok update`; on a Mac, `brew install ngrok/ngrok/ngrok`).
-2. Run **`setup-remote.bat`** (Mac/Linux: `./setup-remote.sh`). It asks for your ngrok token, your
-   free domain and the Gmail address allowed to sign in, then restarts Peek.
-3. Turn on the other locks: `setup-2fa` (authenticator code at login), `set-pin` (PIN for
-   screenshot, camera and power) and `screen-key` (end-to-end encrypted images).
+📄 The full report, with every attack, its result and the design notes, is in **[SECURITY-TESTING.md](SECURITY-TESTING.md)**. You can run the same attacks yourself with the lab in [`security/`](security/). It never touches your real Peek.
 
-### 4. Open it on your phone
+## 🧰 Everyday use
 
-1. Open your `https://….ngrok-free.dev` address and tap **Visit Site** the first time.
-2. Sign in with Google, then log in to Peek.
-3. **Add to Home Screen:**
-   - **iPhone:** in Safari, tap Share, then **Add to Home Screen**. Needs iOS 16.4 or newer.
-     Notifications only work from the home-screen icon.
-   - **Android (Chrome):** tap ⋮, then **Install app** or **Add to Home screen**.
-4. Open Peek from the home-screen icon. Go to **Settings → Notifications → Turn on**, then
-   tap **Send test**.
+| Task | Windows | macOS / Linux |
+|---|---|---|
+| Change the password | `set-password.bat` | `./set-password.sh` |
+| Set the PIN, 2FA and screenshot key | `set-pin.bat`, `setup-2fa.bat`, `screen-key.bat` | the same names ending in `.sh` |
+| Pause for an exam, then resume | `pause-peek.bat`, then `resume-peek.bat` | `.sh` versions |
+| Turn on intruder photos | Right-click `enable-intruder-photos.bat`, then **Run as administrator** | `enable-intruder-photos.sh` |
+| Check the log for tampering | `verify-log.bat` | `./verify-log.sh` |
+| See logs | `guardian.log` in the folder | the same |
+| Update | See [INSTALL.md → Update Peek](INSTALL.md) | the same |
+| Uninstall | `powershell -ExecutionPolicy Bypass -File uninstall.ps1` | `bash uninstall.sh` |
+
+Changing the password logs out every device.
 
 ### Docker (Linux servers only)
 
@@ -124,89 +208,60 @@ docker compose up -d --build
 docker compose exec guardian python guardian.py --set-password
 ```
 
-The Docker image doesn't include ngrok. For phone access, run ngrok on the host and put Google
-sign-in in front of it. Never expose the port without that sign-in.
+The image doesn't include ngrok. Run ngrok on the host with Google sign-in in front of it, and never expose the port without that sign-in. The compose file uses `network_mode: host` and `pid: host`, so the container sees the host's network and processes.
 
-The compose file uses `network_mode: host` and `pid: host`, so the container sees the host's
-network and processes. Data is kept in `./data`.
+<details>
+<summary><b><code>config.json</code> settings</b> (click to open)</summary>
 
----
-
-## Camera, intruder photos and exams
-
-- **Take camera photo** (Actions, needs your PIN): one webcam photo, end-to-end encrypted. If
-  another app (Zoom, Teams…) has the camera, Peek reads it in Windows' shared mode; if even that
-  fails, it sends a screenshot and says why.
-- **Intruder photos:** a wrong password/PIN on the Windows lock screen triggers webcam photos and
-  a phone alert. One-time setup: right-click `enable-intruder-photos.bat` → Run as administrator,
-  then sign out and back in.
-- **Online exams (Safe Exam Browser, proctoring):** before an exam run `pause-peek.bat` (or
-  Actions → **Turn off Peek**, which asks for your authenticator code). Nothing of Peek or ngrok
-  keeps running, even after a restart, until you run `resume-peek.bat` on the PC.
-  As a safety net, if an exam app starts while Peek is running, Peek switches ngrok off and
-  refuses screenshots/camera until it closes ("exam mode").
-
-## Everyday use
-
-| Task | Windows | macOS / Linux |
-|---|---|---|
-| Change password | `set-password.bat` | `./set-password.sh` |
-| See logs | `guardian.log` in the folder | same |
-| Run in a console (debug) | `.venv\Scripts\python guardian.py` | `.venv/bin/python guardian.py` |
-| Uninstall | `powershell -ExecutionPolicy Bypass -File uninstall.ps1` | `bash uninstall.sh` |
-| Update | `pause-peek.bat`, `git pull`, then `setup.bat` | `git pull`, `bash resume-peek.sh`, `bash setup.sh` on Mac (Linux: see [TESTING.md](TESTING.md)) |
-
-Changing the password logs out every device.
-
-### `config.json`
-
-This file is created on the first run. Edit it, then restart Peek. On Windows, restart the
-"Peek" task in Task Scheduler, or log out and back in.
+This file is created on the first run. Edit it, then restart Peek.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `port` | `8765` | Local port. Run `setup-remote` again if you change it |
-| `watched_apps` | per OS | Apps that send open/close alerts. You can also edit this list in Settings |
+| `watched_apps` | per OS | Apps that send open and close alerts. You can also edit this list in Settings |
 | `metrics_interval_seconds` | `30` | How often stats are saved |
 | `process_poll_seconds` | `3` | How often watched apps are checked |
 | `startup_delay_seconds` | `20` | Wait time after boot before monitoring starts |
 | `metrics_retention_days` / `events_retention_days` | `30` / `180` | How long history is kept |
 | `startup_notice` | `true` | Shows "This PC is monitored" after sign-in (never during an exam app) |
-| `push_contact` | `mailto:pc-guardian@example.com` | Contact sent to push services (VAPID). Your own email is fine |
+| `push_contact` | `mailto:pc-guardian@example.com` | Contact sent to push services (VAPID) |
 
-**How app names match:** `whatsapp` matches `WhatsApp.exe` and `WhatsApp.Root.exe`. `chrome`
-matches `chrome.exe` but **not** `chromedriver.exe`. On a Mac, names are like `google chrome` and
-`safari`. To find the exact name, use **Settings → Find a running app**.
+**How app names match:** `whatsapp` matches `WhatsApp.exe` and `WhatsApp.Root.exe`. `chrome` matches `chrome.exe` but **not** `chromedriver.exe`. To find the exact name, use **Settings → Find a running app**.
 
-## Security
+</details>
 
-- The server listens on `127.0.0.1` only. Your devices reach it through ngrok over HTTPS,
-  and only after Google sign-in with an allowed Gmail address.
-- The password is stored as a salted scrypt hash. Sessions use an HttpOnly, Secure, SameSite=Lax
-  cookie, so your phone stays logged in across reboots.
-- After 5 wrong passwords, logins lock for 5 minutes, and you get a push alert about each wrong try.
-- `config.json`, `data/` (database and VAPID private key) and `guardian.log` are in `.gitignore`.
-  Never commit them.
+## ⚠️ Known limits
 
-## Known limits
+- **Windows Fast Startup:** with Fast Startup on, a "shut down" is really hibernation. You get "Peek started (wasn't running for X)" instead of "PC turned on".
+- **No alert during shutdown:** a shutdown can't be alerted while it happens. You find out how it shut down on the next start.
+- **iPhone:** notifications need iOS 16.4 or newer and the home-screen app.
+- **Charts:** Chart.js is loaded from a public CDN (jsDelivr). Only the library is downloaded, and none of your data is sent.
+- **Malware on the PC:** malware already running as you can read what Peek can read. No app can fully protect against that.
 
-- **Windows Fast Startup:** a "shut down" with Fast Startup on is really hibernation. The boot time
-  doesn't reset, so you get "Peek started (wasn't running for X)" instead of "PC turned on".
-- Shutting down can't be alerted while it happens. You find out how it shut down on the next start.
-- iPhone notifications need iOS 16.4+ and the home-screen app.
-- Charts load Chart.js from a public CDN (jsDelivr). Only the library is downloaded. None of your
-  data is sent.
+## 🗺️ Roadmap
 
-## Roadmap
+- **Next:**
+  - a face check before risky actions
+  - USB device alerts
+  - a warning when the disk isn't encrypted
+  - Away Mode, which flags any activity while you're away
+- **Analytics:**
+  - daily and weekly reports
+  - screen time per app
+  - data used per day
+  - uptime history
+- **More alerts:**
+  - new Wi-Fi networks
+  - unknown devices on your Wi-Fi
+  - changes in chosen folders
+  - new apps or startup programs
+- **Extras:**
+  - a local AI "while you were away" summary
+  - a health score and SMART disk warnings
+  - closing an app remotely
+  - Wake-on-LAN
+  - several computers in one dashboard
 
-- **v2: analytics.** Daily and weekly reports, screen time per app, data usage per day, uptime history.
-- **v3: away mode.** Flag any activity while you're away. Webcam photo on a failed Windows login.
-  Alerts for USB devices, new Wi-Fi networks, unknown devices on Wi-Fi, changes in chosen folders,
-  and new apps or startup programs.
-- **v4: extras.** A local AI "while you were away" summary (Ollama), health score, SMART disk
-  warnings, speed log, battery wear, remote shutdown, kill an app, volume control, short screen
-  recordings, Wake-on-LAN, CSV export, several computers in one dashboard.
-
-## License
+## 📄 License
 
 MIT. See [LICENSE](LICENSE).

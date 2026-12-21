@@ -832,7 +832,7 @@ $("push-test").addEventListener("click", async () => {
 
 $("logout").addEventListener("click", async () => { await postJSON("/api/logout"); location.replace("/login"); });
 $("logout-all").addEventListener("click", async () => {
-  if (!confirm("Log out every phone and browser, including this one?")) return;
+  if (!confirm("Log out every phone and browser, including this one? Notifications also turn off on all of them until you turn them on again.")) return;
   await postJSON("/api/logout-all");
   location.replace("/login");
 });

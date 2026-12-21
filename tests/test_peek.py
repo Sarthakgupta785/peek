@@ -671,3 +671,78 @@ def test_us31_verifier_runs_standalone(logged_in, tmp_path):
     r = _sp.run([sys.executable, "-I", str(tmp_path / "verify_evidence.py"), str(bad)],
                 capture_output=True, text=True, timeout=120, cwd=tmp_path)
     assert r.returncode == 1 and "NOT TRUSTWORTHY" in r.stdout
+
+
+# ---------------------------------------------------------------- security test fixes (SECURITY-TESTING.md)
+
+from pcguardian import push  # noqa: E402
+
+_KEYS = {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM",
+         "auth": "tBHItJI5svbpez7KI4CCXg"}
+
+
+def test_sec_f1_push_only_to_real_push_services(logged_in):
+    bad = ["http://127.0.0.1:8791/x", "https://evil.example/push", "https://fcm.googleapis.com.evil.example/x",
+           "https://user:pw@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "file:///C:/x",
+           "https://10.0.0.1/x", "https://evilpush.apple.com/x"]
+    for ep in bad:
+        r = logged_in.post("/api/push/subscribe", json={"endpoint": ep, "keys": _KEYS}, headers=JSON)
+        assert r.status_code == 400, ep
+    for body in ([], "x", {"endpoint": "https://fcm.googleapis.com/fcm/send/a"},
+                 {"endpoint": "https://fcm.googleapis.com/fcm/send/a", "keys": {"p256dh": ["x"], "auth": "y"}}):
+        assert logged_in.post("/api/push/subscribe", json=body, headers=JSON).status_code == 400
+    good = ["https://fcm.googleapis.com/fcm/send/abc", "https://web.push.apple.com/QGx",
+            "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-pn1p.notify.windows.com/w/?token=x"]
+    for ep in good:
+        assert push.allowed_endpoint(ep), ep
+    r = logged_in.post("/api/push/subscribe", json={"endpoint": good[0], "keys": _KEYS}, headers=JSON)
+    assert r.status_code == 200
+    assert push.has_subscription(good[0])
+
+
+def test_sec_f1_bad_saved_subscription_is_never_called(monkeypatch):
+    called = []
+    import pywebpush
+    monkeypatch.setattr(pywebpush, "webpush", lambda **k: called.append(k))
+    db.execute("INSERT OR REPLACE INTO push_subs(endpoint, sub_json, created, user_agent) VALUES(?,?,?,?)",
+               ("http://127.0.0.1:9/x", '{"endpoint": "http://127.0.0.1:9/x", "keys": {}}', 0, ""))
+    assert push._send_one({"endpoint": "http://127.0.0.1:9/x",
+                           "sub_json": '{"endpoint": "http://127.0.0.1:9/x", "keys": {}}'}, {}) is True
+    assert called == [] and not push.has_subscription("http://127.0.0.1:9/x")
+
+
+def test_sec_f2_new_alert_device_alerts_owner(logged_in):
+    ep = "https://fcm.googleapis.com/fcm/send/new-device"
+    logged_in.post("/api/push/subscribe", json={"endpoint": ep, "keys": _KEYS}, headers=JSON)
+    ev = [e for e in events.recent(5) if e["kind"] == "push_on"][0]
+    assert "Log out all" in ev["body"]
+    row = db.query_one("SELECT pushed FROM events WHERE id=?", (ev["id"],))
+    assert row["pushed"] == 1          # sent to the owner's phones, not only written to the timeline
+
+
+def test_sec_f2_logout_all_removes_alert_devices(logged_in):
+    ep = "https://fcm.googleapis.com/fcm/send/stolen"
+    logged_in.post("/api/push/subscribe", json={"endpoint": ep, "keys": _KEYS}, headers=JSON)
+    assert push.has_subscription(ep)
+    assert logged_in.post("/api/logout-all", headers=JSON).status_code == 200
+    assert db.query_one("SELECT COUNT(*) AS n FROM push_subs")["n"] == 0
+
+
+def test_sec_f3_odd_login_bodies_count_as_wrong_tries():
+    c = client()
+    for body in ("[]", '"x"', "12", "null", "{bad json"):
+        r = c.post("/api/login", content=body, headers=JSON)
+        assert r.status_code == 401, body
+    assert auth._failures == 5 or auth.lockout_remaining() > 0
+
+
+def test_sec_f3_odd_bodies_never_crash_actions(logged_in):
+    for path in ("/api/power", "/api/settings", "/api/push/unsubscribe", "/api/push/status", "/api/evidence"):
+        reset_lockout()
+        r = logged_in.post(path, content="[1, 2]", headers=JSON)
+        assert r.status_code != 500, (path, r.status_code)
+
+
+def test_sec_f4_metrics_odd_numbers(logged_in):
+    for h in ("nan", "inf", "-inf", "1e308"):
+        assert logged_in.get(f"/api/metrics?hours={h}").status_code == 200, h

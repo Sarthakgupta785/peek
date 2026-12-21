@@ -7,3 +7,11 @@ guardian.log*
 .venv/
 __pycache__/
 *.pyc
+
+# attack lab output (security/)
+security/lab_secrets.json
+security/results.json
+security/fake_actions.log
+security/lab_server.out
+security/*.zip
+security/verify_evidence_from_zip.py
