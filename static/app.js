@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 // The wordmark font loads after the page, so it never delays the first screen.
 const peekFont = document.createElement("link");
 peekFont.rel = "stylesheet";
-peekFont.href = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&display=swap";
+peekFont.href = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap";
 document.head.append(peekFont);
 
 async function api(path, opts = {}) {
@@ -79,6 +79,77 @@ function meter(id, pct) {
   m.classList.toggle("bad", pct >= 90);
 }
 
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Count a number up (or down) to its new value; plain text when motion is reduced. */
+function countTo(node, value, suffix = "%") {
+  if (value == null) { node.textContent = "—"; node.dataset.v = ""; return; }
+  const to = Math.round(value);
+  const from = node.dataset.v === undefined || node.dataset.v === "" ? 0 : Number(node.dataset.v);
+  node.dataset.v = String(to);
+  const draw = (v) => { node.textContent = String(v); if (suffix) node.append(el("small", "", suffix)); };
+  if (reduceMotion || from === to) { draw(to); return; }
+  const t0 = performance.now(), ms = 650;
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - k, 3);
+    draw(Math.round(from + (to - from) * e));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+/** Draw a small line chart of the last hour into an <svg viewBox="0 0 100 30">. */
+function sparkline(svg, values) {
+  const NS = "http://www.w3.org/2000/svg";
+  const v = values.filter((x) => x != null);
+  svg.replaceChildren();
+  svg.classList.toggle("empty", v.length < 2);
+  if (v.length < 2) return;
+  const lo = Math.min(...v), hi = Math.max(...v), span = Math.max(hi - lo, 5);
+  const pts = v.map((x, i) => [(i / (v.length - 1)) * 100, 28 - ((x - lo) / span) * 24]);
+  const line = "M" + pts.map((p) => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L");
+  const area = document.createElementNS(NS, "path");
+  area.setAttribute("class", "a"); area.setAttribute("d", line + " L100 30 L0 30 Z");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("class", "l"); path.setAttribute("d", line);
+  svg.append(area, path);
+}
+
+let lastSparks = 0;
+async function loadSparks() {
+  if (Date.now() - lastSparks < 60000) return;
+  lastSparks = Date.now();
+  try {
+    const { rows } = await getJSON("/api/metrics?hours=1");
+    sparkline($("cpu-s"), rows.map((r) => r.cpu));
+    sparkline($("ram-s"), rows.map((r) => r.ram));
+  } catch { lastSparks = 0; }
+}
+
+const ALERT_KINDS = ["login_failed", "intruder", "pin_failed", "code_failed", "visitor", "turnoff_failed"];
+let lastUpdate = 0;
+setInterval(() => {
+  if (!lastUpdate || current !== "overview") return;
+  const s = Math.round((Date.now() - lastUpdate) / 1000);
+  $("hero-live").textContent = s > 40 ? `Last update ${dur(s)} ago` : `Live · updated ${s}s ago`;
+  $("status").classList.toggle("stale", s > 40);
+}, 1000);
+
+async function loadLatest() {
+  let events;
+  try { ({ events } = await getJSON("/api/events?limit=20")); } catch { return []; }
+  const box = $("latest");
+  box.replaceChildren();
+  if (!events.length) box.append(el("li", "empty", "Nothing has happened yet."));
+  for (const ev of events.slice(0, 3)) {
+    const li = el("li");
+    const tone = (ICONS[ev.kind] || [])[1] || "";
+    li.append(el("span", "dot " + tone), el("span", "name", ev.title), el("span", "meta", time(ev.ts)));
+    box.append(li);
+  }
+  return events;
+}
+
 // ---------------------------------------------------------------- routing
 
 const pages = ["overview", "charts", "timeline", "actions", "settings"];
@@ -131,41 +202,55 @@ async function loadOverview() {
   $("subtitle").textContent = `Up for ${dur(o.uptime)} · since ${new Date(o.boot * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`;
   document.title = `${o.hostname} · Peek`;
 
+  const events = await loadLatest();
+  loadSparks();
+  lastUpdate = Date.now();
+  $("hero-live").textContent = "Live · updated 0s ago";
+
+  // Activity line: what the PC is doing right now
+  const act = $("activity");
+  act.classList.toggle("on", !!o.active && !o.locked);
+  $("activity-text").textContent = o.locked
+    ? (o.idle != null ? `Locked · no input for ${dur(o.idle)}` : "Locked")
+    : o.idle == null ? `Idle detection isn't available on ${o.os}`
+    : o.active ? "Someone is using it now"
+    : `Idle for ${dur(o.idle)} · last input ${time(o.now - o.idle)}`;
+
+  // Headline: is anything wrong?
   const st = $("status");
-  st.classList.toggle("active", o.active);
-  if (o.locked) {
-    st.classList.remove("active");
-    $("status-big").textContent = "PC is locked";
-    $("status-small").textContent = o.idle != null ? `No input for ${dur(o.idle)} · lock screen showing` : "Lock screen showing";
-  } else if (o.idle == null) {
-    $("status-big").textContent = "Activity unknown";
-    $("status-small").textContent = `Idle detection isn't available on ${o.os}`;
-  } else if (o.active) {
-    $("status-big").textContent = "Someone is using it now";
-    $("status-small").textContent = "Mouse or keyboard used in the last minute";
+  const recent = events.find((e) => ALERT_KINDS.includes(e.kind) && o.now - e.ts < 12 * 3600);
+  st.classList.remove("alert", "exam");
+  if (o.exam) {
+    st.classList.add("exam");
+    $("status-big").textContent = "Exam mode";
+    $("status-small").textContent = `${o.exam} is running. Remote actions are off until it closes.`;
+  } else if (recent) {
+    st.classList.add("alert");
+    $("status-big").textContent = "Check your PC";
+    $("status-small").textContent = `${recent.title} at ${time(recent.ts)}.`;
   } else {
-    $("status-big").textContent = `Idle for ${dur(o.idle)}`;
-    $("status-small").textContent = `Last input at ${time(o.now - o.idle)}`;
+    $("status-big").textContent = "All quiet";
+    $("status-small").textContent = "No failed sign-ins or warnings in the last 12 hours.";
   }
 
   const L = o.live || {};
-  $("cpu").textContent = L.cpu != null ? Math.round(L.cpu) + "%" : "—";
+  countTo($("cpu"), L.cpu);
   meter("cpu-m", L.cpu);
-  $("ram").textContent = L.ram != null ? Math.round(L.ram) + "%" : "—";
+  countTo($("ram"), L.ram);
   $("ram-d").textContent = `${bytes(o.ram_used)} of ${bytes(o.ram_total)}`;
   meter("ram-m", L.ram);
   $("disk-drive").textContent = o.disk_drive ? o.disk_drive.replace("\\", "") : "";
-  $("disk").textContent = L.disk != null ? Math.round(L.disk) + "%" : "—";
+  countTo($("disk"), L.disk);
   $("disk-d").textContent = o.disk_free != null ? `${bytes(o.disk_free)} free` : "";
   meter("disk-m", L.disk);
   if (L.battery != null) {
-    $("bat").textContent = Math.round(L.battery) + "%";
+    countTo($("bat"), L.battery);
     $("bat-d").textContent = L.plugged ? "Plugged in" : "On battery";
     meter("bat-m", L.battery);
     $("bat-m").classList.remove("warn", "bad");
     if (L.battery < 20 && !L.plugged) $("bat-m").classList.add("bad");
   } else {
-    $("bat").textContent = "—";
+    countTo($("bat"), null);
     $("bat-d").textContent = "No battery";
     meter("bat-m", null);
   }
@@ -212,11 +297,11 @@ function makeChart(id, datasets, yOpts) {
     options: {
       responsive: true, maintainAspectRatio: false, animation: false,
       interaction: { mode: "index", intersect: false },
-      elements: { point: { radius: 0 }, line: { borderWidth: 2, tension: 0.25 } },
-      plugins: { legend: { display: datasets.length > 1, labels: { color: "#8b97b0", boxWidth: 12 } } },
+      elements: { point: { radius: 0 }, line: { borderWidth: 1.5, tension: 0.3 } },
+      plugins: { legend: { display: datasets.length > 1, labels: { color: "#8E8E93", boxWidth: 10, boxHeight: 2 } } },
       scales: {
-        x: { ticks: { color: "#8b97b0", maxTicksLimit: 6, maxRotation: 0 }, grid: { color: "#1a2540" } },
-        y: { beginAtZero: true, ticks: { color: "#8b97b0" }, grid: { color: "#1a2540" }, ...yOpts },
+        x: { ticks: { color: "#636366", maxTicksLimit: 5, maxRotation: 0 }, grid: { display: false }, border: { color: "#1C1C1E" } },
+        y: { beginAtZero: true, ticks: { color: "#636366", maxTicksLimit: 4 }, grid: { color: "#141416" }, border: { display: false }, ...yOpts },
       },
     },
   });
@@ -247,12 +332,12 @@ async function loadCharts() {
     return rangeHours > 24 ? d.toLocaleDateString([], { weekday: "short" }) + " " + d.toLocaleTimeString([], { hour: "2-digit" })
                            : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   });
-  const ds = (label, data, color, fill = true) => ({ label, data, borderColor: color, backgroundColor: color + "22", fill });
-  const pct = { max: 100, ticks: { color: "#8b97b0", callback: (v) => v + "%" } };
-  const cpu = makeChart("chart-cpu", [ds("CPU", rows.map((r) => r.cpu), "#22c55e")], pct);
-  const ram = makeChart("chart-ram", [ds("Memory", rows.map((r) => r.ram), "#60a5fa")], pct);
-  const net = makeChart("chart-net", [ds("Down", rows.map((r) => r.down), "#a78bfa"), ds("Up", rows.map((r) => r.up), "#f59e0b", false)],
-                        { ticks: { color: "#8b97b0", callback: (v) => bytes(v) + "/s" } });
+  const ds = (label, data, color, fill = true) => ({ label, data, borderColor: color, backgroundColor: color + "12", fill });
+  const pct = { max: 100, ticks: { color: "#636366", maxTicksLimit: 4, callback: (v) => v + "%" } };
+  const cpu = makeChart("chart-cpu", [ds("CPU", rows.map((r) => r.cpu), "#F5F5F7")], pct);
+  const ram = makeChart("chart-ram", [ds("Memory", rows.map((r) => r.ram), "#F5F5F7")], pct);
+  const net = makeChart("chart-net", [ds("Down", rows.map((r) => r.down), "#F5F5F7"), ds("Up", rows.map((r) => r.up), "#34D399", false)],
+                        { ticks: { color: "#636366", maxTicksLimit: 4, callback: (v) => bytes(v) + "/s" } });
   for (const c of [cpu, ram, net]) { c.data.labels = labels; c.update(); }
 }
 
@@ -313,6 +398,16 @@ async function imageFromResponse(res, fallbackType) {
   return new Blob([plain], { type: res.headers.get("X-PCG-Type") || fallbackType });
 }
 
+/** Tiles hold an icon and two lines of text; only the title line changes while busy. */
+function tileBusy(btn, text) {
+  const label = btn.querySelector(".tl");
+  if (!btn.dataset.label) btn.dataset.label = label.textContent;
+  btn.disabled = !!text;
+  label.textContent = text || btn.dataset.label;
+}
+
+$("btn-intr").addEventListener("click", () => $("intr-h").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }));
+
 // ---------------------------------------------------------------- camera photo on demand
 
 let camUrl = null;
@@ -320,7 +415,7 @@ $("btn-cam").addEventListener("click", async () => {
   const body = pinBody("take a camera photo");
   if (!body) return;
   const b = $("btn-cam"), m = $("cam-msg");
-  b.disabled = true; b.textContent = "Taking photo…"; m.textContent = "";
+  tileBusy(b, "Taking photo…"); m.textContent = "";
   try {
     const res = await api("/api/camera", { method: "POST", body: JSON.stringify(body) });
     const blob = await imageFromResponse(res, "image/jpeg");
@@ -336,7 +431,7 @@ $("btn-cam").addEventListener("click", async () => {
   } catch (e) {
     m.className = "msg err"; m.textContent = "Camera photo failed: " + e.message;
   } finally {
-    b.disabled = false; b.textContent = "Take camera photo";
+    tileBusy(b, null);
   }
 });
 
@@ -401,11 +496,14 @@ async function loadIntruders() {
   let data;
   try { data = await getJSON("/api/intruders"); } catch { return; }
   const s = data.status || {};
-  if (!s.supported) { $("intr-panel").hidden = true; $("intr-h").hidden = true; return; }
+  if (!s.supported) { $("intr-panel").hidden = true; $("intr-h").hidden = true; $("btn-intr").hidden = true; return; }
   st.textContent = s.watching
     ? "On: a wrong password or PIN typed on this PC's lock screen takes a webcam photo and alerts your phone."
     : s.error ? `Not active yet: ${s.error}.` : "Starting…";
   box.replaceChildren();
+  const cnt = $("intr-count");
+  cnt.textContent = data.photos.length ? `${data.photos.length} photo${data.photos.length > 1 ? "s" : ""}` : "No photos";
+  cnt.classList.toggle("alert", data.photos.length > 0);
   if (!data.photos.length) { box.append(el("li", "empty", "No photos yet.")); return; }
   for (const p of data.photos) {
     const li = el("li");
@@ -413,8 +511,15 @@ async function loadIntruders() {
     li.append(el("span", "name", when), el("span", "meta", p.who.replace(/^Wrong password\/PIN on the Windows /, "")));
     const b = el("button", "btn", "View");
     b.addEventListener("click", () => viewIntruder(p, b));
-    li.append(b);
+    const d = el("button", "btn danger", "Delete");
+    d.addEventListener("click", () => deleteIntruder(p, d));
+    li.append(b, d);
     box.append(li);
+  }
+  if (data.photos.length > 1) {
+    const da = el("button", "btn danger", "Delete all");
+    da.addEventListener("click", () => deleteAllIntruders(da));
+    box.append(da);
   }
 }
 
@@ -438,12 +543,42 @@ async function viewIntruder(p, btn) {
   finally { btn.disabled = false; }
 }
 
+async function deleteIntruder(p, btn) {
+  const body = pinBody("delete this photo");
+  if (!body) return;
+  if (!confirm("Delete this intruder photo?")) return;
+  btn.disabled = true;
+  const m = $("intr-msg");
+  m.textContent = "";
+  try {
+    await api("/api/intruders/" + encodeURIComponent(p.id), { method: "DELETE", body: JSON.stringify(body) });
+    $("intr-view").hidden = true;
+    loadIntruders();
+  } catch (e) { m.className = "msg err"; m.textContent = "Couldn't delete: " + e.message; }
+  finally { btn.disabled = false; }
+}
+
+async function deleteAllIntruders(btn) {
+  const body = pinBody("delete all intruder photos");
+  if (!body) return;
+  if (!confirm("Delete ALL intruder photos? This cannot be undone.")) return;
+  btn.disabled = true;
+  const m = $("intr-msg");
+  m.textContent = "";
+  try {
+    await api("/api/intruders", { method: "DELETE", body: JSON.stringify(body) });
+    $("intr-view").hidden = true;
+    loadIntruders();
+  } catch (e) { m.className = "msg err"; m.textContent = "Couldn't delete: " + e.message; }
+  finally { btn.disabled = false; }
+}
+
 let shotUrl = null;
 $("btn-shot").addEventListener("click", async () => {
   const body = pinBody("take a screenshot");
   if (!body) return;
   const b = $("btn-shot");
-  b.disabled = true; b.textContent = "Capturing…"; $("shot-msg").textContent = "";
+  tileBusy(b, "Capturing…"); $("shot-msg").textContent = "";
   try {
     const res = await api("/api/screenshot", { method: "POST", body: JSON.stringify(body) });
     const blob = await imageFromResponse(res, res.headers.get("X-PCG-Fallback") ? "image/jpeg" : "image/png");
@@ -459,7 +594,7 @@ $("btn-shot").addEventListener("click", async () => {
   } catch (e) {
     $("shot-msg").className = "msg err"; $("shot-msg").textContent = "Screenshot failed: " + e.message;
   } finally {
-    b.disabled = false; b.textContent = "Take screenshot";
+    tileBusy(b, null);
   }
 });
 

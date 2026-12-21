@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0B1120">
+  <meta name="theme-color" content="#000000">
   <title>Peek</title>
   <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" type="image/svg+xml" href="/static/icons/peek.svg">
@@ -23,28 +23,30 @@
   <main>
     <!-- OVERVIEW -->
     <section class="page" id="page-overview">
-      <div class="panel status" id="status">
-        <div class="dot"></div>
-        <div>
-          <div class="big" id="status-big">—</div>
-          <div class="small" id="status-small"></div>
-        </div>
+      <div class="hero" id="status">
+        <div class="live"><span class="pulse"></span><span id="hero-live">Connecting…</span></div>
+        <div class="big" id="status-big">—</div>
+        <div class="small" id="status-small"></div>
+        <div class="activity" id="activity"><i></i><span id="activity-text"></span></div>
       </div>
 
-      <h2>Right now</h2>
       <div class="grid">
-        <div class="card"><div class="label">CPU</div><div class="value" id="cpu">—</div><div class="meter" id="cpu-m"><i></i></div></div>
-        <div class="card"><div class="label">Memory</div><div class="value" id="ram">—</div><div class="detail" id="ram-d"></div><div class="meter" id="ram-m"><i></i></div></div>
-        <div class="card"><div class="label">Disk <span id="disk-drive"></span></div><div class="value" id="disk">—</div><div class="detail" id="disk-d"></div><div class="meter" id="disk-m"><i></i></div></div>
-        <div class="card"><div class="label">Battery</div><div class="value" id="bat">—</div><div class="detail" id="bat-d"></div><div class="meter" id="bat-m"><i></i></div></div>
+        <div class="card has-spark reveal"><div class="label">CPU</div><div class="value" id="cpu">—</div><svg class="spark empty" id="cpu-s" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg><div class="meter" id="cpu-m"><i></i></div></div>
+        <div class="card has-spark reveal"><div class="label">Memory</div><div class="value" id="ram">—</div><svg class="spark empty" id="ram-s" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"></svg><div class="detail" id="ram-d"></div><div class="meter" id="ram-m"><i></i></div></div>
+        <div class="card reveal"><div class="label">Disk <span id="disk-drive"></span></div><div class="value" id="disk">—</div><div class="detail" id="disk-d"></div><div class="meter" id="disk-m"><i></i></div></div>
+        <div class="card reveal"><div class="label">Battery</div><div class="value" id="bat">—</div><div class="detail" id="bat-d"></div><div class="meter" id="bat-m"><i></i></div></div>
       </div>
-      <div class="net"><span>↑ <b id="net-up">—</b></span><span>↓ <b id="net-down">—</b></span></div>
+      <div class="net"><span>Up <b id="net-up">—</b></span><span>Down <b id="net-down">—</b></span></div>
+
+      <h2>Latest</h2>
+      <ul class="list" id="latest"></ul>
+      <a class="see-all" href="#timeline">See full timeline →</a>
 
       <h2>Watched apps open now</h2>
-      <div class="panel"><div class="chips" id="watched-open"></div></div>
+      <div class="chips" id="watched-open"></div>
 
       <h2>Top apps by memory</h2>
-      <div class="panel"><ul class="list" id="top-apps"></ul></div>
+      <ul class="list" id="top-apps"></ul>
     </section>
 
     <!-- CHARTS -->
@@ -52,9 +54,9 @@
       <div class="seg" id="range">
         <button data-h="6">6h</button><button data-h="24" class="on">24h</button><button data-h="168">7d</button>
       </div>
-      <h2>CPU %</h2>
+      <h2>CPU</h2>
       <div class="panel"><div class="chart-box"><canvas id="chart-cpu"></canvas></div></div>
-      <h2>Memory %</h2>
+      <h2>Memory</h2>
       <div class="panel"><div class="chart-box"><canvas id="chart-ram"></canvas></div></div>
       <h2>Network</h2>
       <div class="panel"><div class="chart-box"><canvas id="chart-net"></canvas></div></div>
@@ -69,31 +71,35 @@
 
     <!-- ACTIONS -->
     <section class="page" id="page-actions">
+      <div class="page-title">Actions</div>
+      <p class="page-sub" id="act-sub">Each one needs your PIN and is recorded on the PC.</p>
       <p class="hint" id="no-actions" hidden>Screenshot and lock need a desktop session, so they aren't available on this install (for example Docker or a Linux server).</p>
-      <h2 class="need-shot">Screen</h2>
-      <div class="panel need-shot">
-        <button class="btn primary block" id="btn-shot">Take screenshot</button>
-        <p class="hint">Captures all monitors as they are right now.</p>
+
+      <div class="tiles">
+        <button class="tile need-shot" id="btn-shot"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg><span class="tl">Screenshot</span><span class="ts">Encrypted end to end</span></button>
+        <button class="tile need-cam" id="btn-cam"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span class="tl">Camera</span><span class="ts">Camera light turns on</span></button>
+        <button class="tile need-lock" id="btn-lock"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="tl">Lock PC</span><span class="ts">Within 2 seconds</span></button>
+        <button class="tile" id="btn-intr"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6s7 2 7 6M19 8v4M19 15v.5"/></svg><span class="tl">Intruders</span><span class="ts" id="intr-count">Photos from wrong passwords</span></button>
+      </div>
+
+      <div class="result need-shot">
         <div class="shot" id="shot" hidden>
           <a id="shot-link" target="_blank" rel="noopener"><img id="shot-img" alt="Screenshot of the PC"></a>
           <p class="hint" id="shot-time"></p>
         </div>
         <div class="msg" id="shot-msg"></div>
       </div>
-
-      <h2 class="need-cam">Camera</h2>
-      <div class="panel need-cam">
-        <button class="btn primary block" id="btn-cam">Take camera photo</button>
-        <p class="hint">Takes one photo with the laptop's webcam right now. The camera light turns on, so anyone at the laptop will notice.</p>
+      <div class="result need-cam">
         <div class="shot" id="cam" hidden>
           <a id="cam-link" target="_blank" rel="noopener"><img id="cam-img" alt="Photo from the laptop camera"></a>
           <p class="hint" id="cam-time"></p>
         </div>
         <div class="msg" id="cam-msg"></div>
       </div>
+      <div class="result need-lock"><div class="msg" id="lock-msg"></div></div>
 
       <h2 id="intr-h">Intruder photos</h2>
-      <div class="panel" id="intr-panel">
+      <div id="intr-panel">
         <p class="hint" id="intr-state">Checking…</p>
         <ul class="list" id="intr-list"></ul>
         <div class="shot" id="intr-view" hidden>
@@ -102,30 +108,16 @@
         <div class="msg" id="intr-msg"></div>
       </div>
 
-      <h2 class="need-lock">Security</h2>
-      <div class="panel need-lock">
-        <button class="btn danger block" id="btn-lock">Lock PC</button>
-        <p class="hint">Shows the lock screen. Anyone at the computer will need your password or PIN. (On a Mac this sleeps the display; set "Require password" to Immediately.)</p>
-        <div class="msg" id="lock-msg"></div>
+      <h2 class="danger-h">Danger zone</h2>
+      <div class="danger-list">
+        <button class="drow need-power" id="btn-restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg><span class="dl">Restart PC</span><span class="dm">PIN + code</span></button>
+        <button class="drow need-power" id="btn-shutdown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0"/></svg><span class="dl">Shut down PC</span><span class="dm">PIN + code</span></button>
+        <button class="drow" id="btn-off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 22 12a17 17 0 0 1-3 3.6M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9 9 0 0 0 4.5-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg><span class="dl">Turn off Peek</span><span class="dm">Code</span></button>
       </div>
-
-      <h2 class="need-power">Power</h2>
-      <div class="panel need-power">
-        <div class="row">
-          <button class="btn" id="btn-restart">Restart PC</button>
-          <button class="btn danger" id="btn-shutdown">Shut down PC</button>
-        </div>
-        <button class="btn block" id="btn-power-cancel" hidden>Cancel shutdown / restart</button>
-        <p class="hint">Needs your PIN and authenticator code. Windows shows a 30-second warning first, so you can still cancel. After a restart, remote access returns once someone signs in to Windows.</p>
-        <div class="msg" id="power-msg"></div>
-      </div>
-
-      <h2>Peek</h2>
-      <div class="panel">
-        <button class="btn danger block" id="btn-off">Turn off Peek</button>
-        <p class="hint">Stops Peek and remote access completely, for example before an online exam. It stays off, even after restarts, until you run <code>resume-peek (.bat on Windows, .sh on Mac)</code> on the PC. Needs the code from your authenticator app.</p>
-        <div class="msg" id="off-msg"></div>
-      </div>
+      <button class="btn block" id="btn-power-cancel" hidden>Cancel shutdown / restart</button>
+      <div class="msg" id="power-msg"></div>
+      <div class="msg" id="off-msg"></div>
+      <p class="hint">Restart and shut down show a 30-second warning on the PC, so you can still cancel. Turn off Peek stops remote access until you run <code>resume-peek</code> on the PC.</p>
     </section>
 
     <!-- SETTINGS -->
@@ -192,7 +184,7 @@
     <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
   </nav>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
   <script>
   (function() {
     if ("serviceWorker" in navigator) {
