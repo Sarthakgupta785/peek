@@ -96,8 +96,8 @@ def _metrics_loop():
                 next_cleanup = now + 86400
                 db.execute("DELETE FROM metrics WHERE ts < ?",
                            (int(now - config.get("metrics_retention_days") * 86400),))
-                db.execute("DELETE FROM events WHERE ts < ?",
-                           (int(now - config.get("events_retention_days") * 86400),))
+                from . import tamperlog
+                tamperlog.prune(int(now - config.get("events_retention_days") * 86400))
                 db.execute("DELETE FROM sessions WHERE last_seen < ?", (int(now - 365 * 86400),))
         except Exception:
             log.exception("metrics loop error")

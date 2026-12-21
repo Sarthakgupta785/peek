@@ -75,8 +75,11 @@ def has_subscription(endpoint):
     return db.query_one("SELECT 1 AS x FROM push_subs WHERE endpoint=?", (endpoint,)) is not None
 
 
-def queue_push(title, body, tag=None, url="/#timeline"):
-    _queue.put({"title": title, "body": body, "tag": tag, "url": url, "ts": int(time.time())})
+def queue_push(title, body, tag=None, url="/#timeline", cp=None):
+    payload = {"title": title, "body": body, "tag": tag, "url": url, "ts": int(time.time())}
+    if cp:
+        payload["cp"] = cp          # signed log checkpoint; the phone saves it (push is end-to-end encrypted)
+    _queue.put(payload)
 
 
 def _send_one(sub_row, payload):

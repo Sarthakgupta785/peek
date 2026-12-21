@@ -176,6 +176,9 @@ input:focus { border-color: var(--muted); }
 .seg button.on { background: #2C2C2E; color: var(--text); }
 
 .chart-box { position: relative; height: 190px; }
+.stack { display: grid; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.stack .hint { margin: 0; }
+.phrase { font: 600 17px/1.5 ui-monospace, "Cascadia Mono", Menlo, monospace; letter-spacing: .04em; background: var(--panel-2); padding: 12px 14px; border-radius: 10px; word-break: break-all; user-select: all; margin: 10px 0; }
 
 .shot { margin-top: 14px; }
 .shot img { width: 100%; border-radius: 12px; display: block; }

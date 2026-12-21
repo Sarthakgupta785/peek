@@ -264,6 +264,8 @@ def run():
     tunnel.start()
     intruder.start()
     notice.start()
+    from pcguardian import tamperlog
+    tamperlog.start()                    # hourly signed checkpoints of the event log (US31)
     log.info("Peek %s on %s listening on http://%s:%s", __import__("pcguardian").__version__,
              platform.NAME, cfg["host"], cfg["port"])
     server = uvicorn.Server(uvicorn.Config(app, host=cfg["host"], port=cfg["port"],
@@ -289,6 +291,8 @@ def main():
                         help="use your own Google OAuth app so ngrok's sign-in screen says Peek")
     parser.add_argument("--clear-google-app", action="store_true", help="go back to ngrok's Google app")
     parser.add_argument("--show-notice", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--remote-actions", action="store_true", help="list remote actions of the last 30 days")
+    parser.add_argument("--verify-log", action="store_true", help="check the tamper-evident event log")
     parser.add_argument("--setup-remote", action="store_true", help="guided ngrok remote-access setup")
     parser.add_argument("--check-permissions", action="store_true", help="macOS: open the Privacy settings Peek needs")
     args = parser.parse_args()
@@ -296,6 +300,13 @@ def main():
     if args.show_notice:
         from pcguardian import notice
         print(notice.show())
+        return 0
+    if args.verify_log:
+        from pcguardian import tamperlog
+        return tamperlog.print_report()
+    if args.remote_actions:
+        from pcguardian import actionnotice
+        actionnotice.print_list()
         return 0
     if args.setup_remote:
         return setup_remote()

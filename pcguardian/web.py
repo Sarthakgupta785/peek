@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, auth, config, db, events, examguard, intruder, monitor, push, shotcrypt, tunnel
+from . import __version__, actionnotice, auth, config, evidence, tamperlog, db, events, examguard, intruder, monitor, push, shotcrypt, tunnel
 from .platforms import current as platform
 
 log = logging.getLogger(__name__)
@@ -295,7 +295,8 @@ def logout(request: Request):
 
 
 @app.post("/api/logout-all", dependencies=[Depends(require_session)])
-def logout_all():
+def logout_all(request: Request):
+    _announce(request, "all phones were logged out of Peek")
     auth.delete_all_sessions()
     events.add("logout_all", "All dashboard sessions were logged out", notify=False)
     resp = JSONResponse({"ok": True})
@@ -366,6 +367,18 @@ def list_events(limit: int = 50, before: int | None = None):
 
 # ---------------------------------------------------------------- actions
 
+def notice_gate():
+    """US30: refuse the action (fail closed) if the PC can't show that it is happening."""
+    try:
+        actionnotice.ensure_ready()
+    except actionnotice.NoticeUnavailable as exc:
+        raise HTTPException(503, str(exc))
+
+
+def _announce(request: Request, action: str):
+    return actionnotice.announce(action, _device(request.headers.get("User-Agent", "")))
+
+
 async def require_pin(request: Request):
     """Risky actions need the PIN (if one is set). Wrong PINs count toward the login lockout.
     Also refused outright while an exam app is running (exam guard)."""
@@ -390,8 +403,8 @@ async def require_pin(request: Request):
         raise HTTPException(403, "Wrong PIN.")
 
 
-@app.post("/api/screenshot", dependencies=[Depends(require_session), Depends(require_pin)])
-def screenshot():
+@app.post("/api/screenshot", dependencies=[Depends(require_session), Depends(require_pin), Depends(notice_gate)])
+def screenshot(request: Request):
     if not platform.FEATURES["screenshot"]:
         raise HTTPException(501, f"Screenshots aren't available on {platform.NAME}")
     if platform.is_locked():
@@ -403,6 +416,7 @@ def screenshot():
             raise HTTPException(409, f"Can't take a screenshot: {note}. A camera photo also failed: "
                                      f"{intruder.status().get('camera')}.")
         events.add("screenshot", "Screenshot asked while locked - sent a camera photo", notify=False)
+        _announce(request, "camera photo taken (screen was locked)")
         resp = _image_response(photos[0], "image/jpeg")
         resp.headers["X-PCG-Fallback"] = note + " - here is a camera photo instead"
         return resp
@@ -414,6 +428,7 @@ def screenshot():
         except Exception as exc:
             log.warning("Screenshot failed: %s", exc)
             raise HTTPException(500, "Screenshot failed. On macOS allow Screen Recording for Python.")
+    _announce(request, "screenshot taken")
     events.add("screenshot", "Screenshot taken from the dashboard",
                "Sent end-to-end encrypted." if shotcrypt.enabled() else "", notify=False)
     return _image_response(image, media_type)
@@ -461,13 +476,14 @@ def _image_response(data: bytes, media_type: str):
     return Response(data, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
-@app.post("/api/camera", dependencies=[Depends(require_session), Depends(require_pin)])
-def camera_photo():
+@app.post("/api/camera", dependencies=[Depends(require_session), Depends(require_pin), Depends(notice_gate)])
+def camera_photo(request: Request):
     """Take one webcam photo right now (the camera light turns on)."""
     if not intruder.status()["supported"]:
         raise HTTPException(501, f"Camera photos aren't available on {platform.NAME} yet")
     photos = intruder.take_photos(count=1)
     if photos:
+        _announce(request, "camera photo taken")
         events.add("camera", "Camera photo taken from the dashboard", notify=False)
         return _image_response(photos[0], "image/jpeg")
     # Camera busy (another app has it) or covered: send a screenshot so you still see what's going on.
@@ -477,6 +493,7 @@ def camera_photo():
         png = platform.screenshot_png()
     except Exception:
         raise HTTPException(503, "Couldn't take a photo: " + reason)
+    _announce(request, "screenshot taken (camera was busy)")
     resp = _image_response(*_compact_screenshot(png))
     resp.headers["X-PCG-Fallback"] = reason[:200]
     return resp
@@ -514,10 +531,11 @@ def shot_key_id():
     return {"enabled": shotcrypt.enabled(), "key_id": shotcrypt.key_id()}
 
 
-@app.post("/api/lock", dependencies=[Depends(require_session), Depends(require_pin)])
-def lock():
+@app.post("/api/lock", dependencies=[Depends(require_session), Depends(require_pin), Depends(notice_gate)])
+def lock(request: Request):
     if not platform.FEATURES["lock"]:
         raise HTTPException(501, f"Locking isn't available on {platform.NAME}")
+    _announce(request, "screen locked")
     ok = platform.lock_screen()
     events.add("lock", "Screen locked from the dashboard" if ok else "Locking the screen failed", notify=False)
     if not ok:
@@ -555,13 +573,17 @@ async def power(request: Request):
         raise HTTPException(400, "Unknown action")
     if action == "cancel":
         ok = platform.power("cancel")
+        if ok:
+            _announce(request, "shutdown/restart cancelled")
         events.add("power", "Shutdown/restart cancelled from the dashboard" if ok
                    else "Nothing to cancel", notify=False)
         return {"ok": ok}
     await require_code(request, action + " the PC")
     word = "shut down" if action == "shutdown" else "restart"
+    notice_gate()
     if not platform.power(action, POWER_DELAY):
         raise HTTPException(500, f"Windows refused to {word}.")
+    _announce(request, f"this PC will {word} in {POWER_DELAY} seconds")
     events.add("power", f"PC will {word} in {POWER_DELAY} seconds",
                f"Started from the dashboard by {who(request)}. Tap Cancel in Peek to stop it."
                + (" After the restart, remote access comes back once someone signs in to Windows."
@@ -574,15 +596,18 @@ async def turn_off(request: Request):
     """Stop Peek and ngrok completely, and keep them off after restarts, until resume-peek
     is run ON THE PC. Needs a fresh authenticator code (not just the login session)."""
     await require_code(request, "turn off Peek")
+    shown = _announce(request, "Peek turned off")
     events.add("power", "Peek was turned off from the dashboard",
                f"By {who(request)}. It stays off, even after a restart, until you run "
                "resume-peek (.bat on Windows, .sh on Mac) on the PC.")
-    threading.Thread(target=_turn_off_soon, daemon=True).start()
+    threading.Thread(target=_turn_off_soon, args=(shown,), daemon=True).start()
     return {"ok": True}
 
 
-def _turn_off_soon():
+def _turn_off_soon(shown=None):
     time.sleep(1)
+    if shown is not None:
+        shown.join(timeout=15)                # make sure the PC shows the notice before Peek exits
     push.wait_until_sent(timeout=15)          # let the "turned off" alert reach the phone first
     tunnel.pause()
     try:
@@ -594,6 +619,55 @@ def _turn_off_soon():
     os._exit(0)
 
 
+# ---------------------------------------------------------------- tamper-evident log (US31)
+
+@app.get("/api/log/checkpoints", dependencies=[Depends(require_session)])
+def log_checkpoints(after: int = 0):
+    """Signed checkpoints for the phone to keep. The phone pins public_key the first time."""
+    return {"public_key": tamperlog.public_key_b64(), "fingerprint": tamperlog.fingerprint(),
+            "retention_days": config.get("events_retention_days"),
+            "checkpoints": tamperlog.checkpoints(after=max(0, after))}
+
+
+@app.get("/api/log/verify", dependencies=[Depends(require_session)])
+def log_verify(ids: str = ""):
+    """Check every seal on the PC and return the seal at each event id the phone has a checkpoint for."""
+    wanted = [i for i in ids.split(",") if i.strip().isdigit()][:2000]
+    return tamperlog.verify(wanted)
+
+
+@app.post("/api/evidence", dependencies=[Depends(require_session)])
+async def evidence_export(request: Request):
+    """Signed evidence ZIP (US31). Needs the password AND a fresh authenticator code.
+    The photo passphrase is returned once in a header and never stored."""
+    from starlette.concurrency import run_in_threadpool
+    if auth.lockout_remaining():
+        raise HTTPException(429, "Too many wrong tries. Wait and try again.")
+    try:
+        password = str((await request.json()).get("password", ""))
+    except Exception:
+        password = ""
+    if not (password and auth.check_password(password)):
+        count, lock_s = auth.record_failure()
+        body = f"Attempt {count} of {auth.MAX_FAILURES}, from {who(request)}."
+        if lock_s:
+            auth.delete_session(request.cookies.get(auth.COOKIE_NAME))
+            body += " That device was logged out."
+        events.add("code_failed", "Wrong password to export evidence", body)
+        raise HTTPException(403, "Wrong password.")
+    await require_code(request, "export evidence")
+    notice_gate()
+    device = _device(request.headers.get("User-Agent", ""))
+    data, phrase, summary = await run_in_threadpool(evidence.build, device)
+    _announce(request, "evidence file exported")
+    name = f"peek-evidence-{time.strftime('%Y%m%d-%H%M')}.zip"
+    return Response(data, media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store",
+        "X-Peek-Passphrase": phrase, "X-Peek-Fingerprint": summary["fingerprint"],
+        "X-Peek-Summary": f"{summary['events']} events, {summary['photos']} photo(s), "
+                          f"log check {'OK' if summary['log_ok'] else 'FAILED'}"})
+
+
 # ---------------------------------------------------------------- settings
 
 @app.get("/api/settings", dependencies=[Depends(require_session)])
@@ -601,7 +675,7 @@ def get_settings():
     return {"watched_apps": config.get("watched_apps")}
 
 
-@app.post("/api/settings", dependencies=[Depends(require_session)])
+@app.post("/api/settings", dependencies=[Depends(require_session), Depends(notice_gate)])
 async def save_settings(request: Request):
     data = await request.json()
     apps = data.get("watched_apps")
@@ -615,6 +689,7 @@ async def save_settings(request: Request):
         if a and re.fullmatch(r"[\w .\-()]{1,60}", a) and a.lower() not in [c.lower() for c in clean]:
             clean.append(a)
     config.update(watched_apps=clean[:50])
+    _announce(request, "watched apps changed")
     events.add("settings", "Watched apps changed", ", ".join(clean) or "(none)", notify=False)
     return {"watched_apps": clean}
 

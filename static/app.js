@@ -126,7 +126,7 @@ async function loadSparks() {
   } catch { lastSparks = 0; }
 }
 
-const ALERT_KINDS = ["login_failed", "intruder", "pin_failed", "code_failed", "visitor", "turnoff_failed"];
+const ALERT_KINDS = ["login_failed", "intruder", "pin_failed", "code_failed", "visitor", "turnoff_failed", "notice_failed"];
 let lastUpdate = 0;
 setInterval(() => {
   if (!lastUpdate || current !== "overview") return;
@@ -204,6 +204,7 @@ async function loadOverview() {
 
   const events = await loadLatest();
   loadSparks();
+  syncCheckpoints().catch(() => {});
   lastUpdate = Date.now();
   $("hero-live").textContent = "Live · updated 0s ago";
 
@@ -347,7 +348,7 @@ const ICONS = {
   boot: ["⏻", "good"], guardian_start: ["🛡", "good"], wake: ["☀", "good"],
   app_opened: ["▶", ""], app_closed: ["■", ""], app_already_open: ["•", ""],
   login_failed: ["⚠", "alert"], intruder: ["📸", "alert"], exam: ["🎓", ""], power: ["⏻", "alert"], turnoff_failed: ["⚠", "alert"], code_failed: ["⚠", "alert"], camera: ["📷", ""], pin_failed: ["⚠", "alert"], visitor: ["👀", "alert"], login: ["🔑", ""], lock: ["🔒", ""], screenshot: ["📷", ""],
-  settings: ["⚙", ""], push_on: ["🔔", ""], logout_all: ["🚪", ""],
+  settings: ["⚙", ""], push_on: ["🔔", ""], logout_all: ["🚪", ""], notice_failed: ["⚠", "alert"], evidence: ["🧾", ""],
 };
 let oldestId = null;
 let lastDay = null;
@@ -851,7 +852,129 @@ async function loadSettings() {
   renderWatched();
   refreshPush().catch((e) => ($("push-state").textContent = "Couldn't check notifications: " + e.message));
   refreshShotKey().catch((e) => ($("skey-state").textContent = "Couldn't check the screenshot key: " + e.message));
+  syncCheckpoints(true).catch(() => {}).finally(showLogState);
 }
+
+
+// ---------------------------------------------------------------- tamper-evident log (US31)
+// The phone pins the PC's Ed25519 key the first time and keeps every signed checkpoint.
+// Must match pcguardian/tamperlog.py. Stored in its own IndexedDB, apart from the screenshot key.
+
+function logDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open("peek-log", 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore("cps", { keyPath: "id" }); r.result.createObjectStore("meta"); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function logDo(store, mode, fn) {
+  const db = await logDb();
+  return new Promise((resolve, reject) => {
+    const req = fn(db.transaction(store, mode).objectStore(store));
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const cpMessage = (cp) => new TextEncoder().encode(`peek-log-checkpoint-v1|${cp.event_id}|${cp.mac}|${cp.ts}`);
+
+let lastCpSync = 0;
+async function syncCheckpoints(force) {
+  if (!force && Date.now() - lastCpSync < 10 * 60 * 1000) return null;
+  lastCpSync = Date.now();
+  const pin = await logDo("meta", "readonly", (s) => s.get("pin"));
+  const after = (await logDo("meta", "readonly", (s) => s.get("after"))) || 0;
+  const r = await getJSON(`/api/log/checkpoints?after=${after}`);
+  if (pin && pin.key !== r.public_key) return { keyChanged: true, pin, r };
+  if (!pin) await logDo("meta", "readwrite", (s) => s.put({ key: r.public_key, fp: r.fingerprint, since: Date.now() }, "pin"));
+  for (const cp of r.checkpoints) await logDo("cps", "readwrite", (s) => s.put(cp));
+  if (r.checkpoints.length) await logDo("meta", "readwrite", (s) => s.put(r.checkpoints[r.checkpoints.length - 1].id, "after"));
+  await logDo("meta", "readwrite", (s) => s.put(r.retention_days, "retention"));
+  return { pin: pin || { key: r.public_key, fp: r.fingerprint, since: Date.now() }, r };
+}
+
+async function showLogState() {
+  const pin = await logDo("meta", "readonly", (s) => s.get("pin")).catch(() => null);
+  const n = await logDo("cps", "readonly", (s) => s.count()).catch(() => 0);
+  $("log-fp").textContent = pin ? pin.fp : "—";
+  if (pin) $("log-state").textContent = `This phone holds ${n} signed checkpoint${n === 1 ? "" : "s"} and has trusted this PC's key since ${new Date(pin.since).toLocaleDateString()}. If anyone edits or deletes an event, Verify log finds it.`;
+}
+
+async function verifyLog() {
+  const m = $("log-msg"), b = $("log-verify");
+  m.className = "msg pre"; m.textContent = "Checking…"; b.disabled = true;
+  try {
+    const s = await syncCheckpoints(true);
+    if (s.keyChanged) {
+      m.className = "msg pre err";
+      m.textContent = "The PC's signing key has CHANGED since this phone first trusted it.\nThe log on the PC may have been replaced. Don't rely on it, and check the PC.";
+      return;
+    }
+    let key;
+    try { key = await crypto.subtle.importKey("raw", b64bytes(s.pin.key), { name: "Ed25519" }, false, ["verify"]); }
+    catch { m.className = "msg pre err"; m.textContent = "This browser can't check Ed25519 signatures. Update it, or run verify-log on the PC."; return; }
+    const cps = ((await logDo("cps", "readonly", (st) => st.getAll())) || []).slice(-2000);
+    const retention = (await logDo("meta", "readonly", (st) => st.get("retention"))) || 180;
+    const v = await getJSON("/api/log/verify?ids=" + [...new Set(cps.map((c) => c.event_id))].join(","));
+    const keptSince = Date.now() / 1000 - (retention - 2) * 86400;
+    let good = 0, badSig = 0, changed = 0, vanished = 0, expired = 0;
+    for (const cp of cps) {
+      if (!(await crypto.subtle.verify({ name: "Ed25519" }, key, b64bytes(cp.sig), cpMessage(cp)))) { badSig++; continue; }
+      const seal = v.seals[String(cp.event_id)];
+      if (seal === "expired") { if (cp.ts > keptSince) vanished++; else expired++; continue; }
+      if (seal === cp.mac) good++; else changed++;
+    }
+    const ok = v.ok && !badSig && !changed && !vanished;
+    const lines = [
+      ok ? "OK: the log is intact." : "WARNING: the log was tampered with.",
+      `PC check: ${v.checked} events checked, ${v.ok ? "all sealed correctly" : `${v.problems.length} problem(s) found`}.`,
+      `Phone check: ${good} of ${cps.length} saved checkpoints match the PC's log${expired ? ` (${expired} older than the ${retention}-day history)` : ""}.`,
+    ];
+    if (badSig) lines.push(`${badSig} checkpoint(s) have a bad signature.`);
+    if (changed) lines.push(`${changed} checkpoint(s) no longer match: events before them were changed.`);
+    if (vanished) lines.push(`${vanished} checkpoint(s) point to events that were deleted too early.`);
+    for (const p of v.problems.slice(0, 5)) lines.push(`${p.id ? "#" + p.id + ": " : ""}${p.what}`);
+    m.className = "msg pre " + (ok ? "ok" : "err");
+    m.textContent = lines.join("\n");
+  } catch (e) {
+    m.className = "msg pre err"; m.textContent = "Couldn't verify: " + e.message;
+  } finally {
+    b.disabled = false;
+    showLogState();
+  }
+}
+$("log-verify").addEventListener("click", verifyLog);
+
+let evUrl = null;
+$("ev-export").addEventListener("click", async () => {
+  const m = $("ev-msg"), b = $("ev-export");
+  const password = $("ev-pass").value, code = $("ev-code").value.trim();
+  if (!password || !/^\d{6}$/.test(code)) { m.className = "msg pre err"; m.textContent = "Enter your password and the current 6-digit code."; return; }
+  b.disabled = true; m.className = "msg pre"; m.textContent = "Building the evidence file…"; $("ev-done").hidden = true;
+  try {
+    const res = await fetch("/api/evidence", { method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password, code }) });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).detail || msg; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    if (evUrl) URL.revokeObjectURL(evUrl);
+    evUrl = URL.createObjectURL(blob);
+    const name = (/filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "") || [])[1] || "peek-evidence.zip";
+    $("ev-link").href = evUrl; $("ev-link").download = name;
+    $("ev-phrase").textContent = res.headers.get("X-Peek-Passphrase") || "";
+    $("ev-done").hidden = false;
+    m.className = "msg pre ok";
+    m.textContent = `Ready: ${res.headers.get("X-Peek-Summary")}.\nKey fingerprint ${res.headers.get("X-Peek-Fingerprint")}.`;
+  } catch (e) {
+    m.className = "msg pre err"; m.textContent = "Couldn't export: " + e.message;
+  } finally {
+    $("ev-pass").value = ""; $("ev-code").value = ""; b.disabled = false;
+  }
+});
 
 // ---------------------------------------------------------------- start
 

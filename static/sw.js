@@ -1,6 +1,6 @@
 // Peek service worker: shows push notifications and opens the app when tapped.
 
-const SHELL_CACHE = "peek-shell-v4";
+const SHELL_CACHE = "peek-shell-v6";
 const SHELL_FILES = ["/offline", "/welcome", "/static/style.css", "/static/offline.js", "/static/icons/peek.svg",
                      "/static/icons/icon-180.png", "/static/icons/icon-192.png"];
 const SKIP_NOTICE = { "ngrok-skip-browser-warning": "1" };
@@ -79,10 +79,26 @@ async function openPage(request) {
   return res;
 }
 
+// Signed log checkpoints arrive inside alert pushes (US31); keep them for "Verify log".
+function saveCheckpoint(cp) {
+  return new Promise((resolve) => {
+    const r = indexedDB.open("peek-log", 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore("cps", { keyPath: "id" }); r.result.createObjectStore("meta"); };
+    r.onsuccess = () => {
+      const tx = r.result.transaction("cps", "readwrite");
+      tx.objectStore("cps").put(cp);
+      tx.oncomplete = tx.onerror = () => resolve();
+    };
+    r.onerror = () => resolve();
+  });
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { data = { title: "Peek", body: event.data && event.data.text() }; }
   const title = data.title || "Peek";
+  const cp = data.cp && typeof data.cp.id === "number" && typeof data.cp.sig === "string" ? data.cp : null;
+  if (cp) event.waitUntil(saveCheckpoint({ id: cp.id, event_id: cp.event_id, mac: cp.mac, ts: cp.ts, sig: cp.sig }));
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || "",
     icon: "/static/icons/icon-192.png",

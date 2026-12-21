@@ -161,6 +161,26 @@
         <ul class="list" id="proc-list"></ul>
       </div>
 
+      <h2>Tamper-evident log</h2>
+      <div class="panel">
+        <p class="hint" id="log-state">Every event on the PC is sealed into a chain, and this phone keeps signed checkpoints of it. If anyone edits or deletes an event, Verify log finds it.</p>
+        <button class="btn block" id="log-verify">Verify log</button>
+        <div class="msg pre" id="log-msg"></div>
+        <p class="hint">PC key fingerprint: <b id="log-fp">—</b><br>It should match what <code>verify-log</code> shows on the PC.</p>
+        <div class="stack">
+          <p class="hint">Export evidence: a signed file with all events and intruder photos, which anyone can check offline. Needs your password and a fresh code.</p>
+          <input type="password" id="ev-pass" placeholder="Peek password" autocomplete="current-password">
+          <input type="text" id="ev-code" placeholder="6-digit code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+          <button class="btn block" id="ev-export">Export evidence file</button>
+          <div class="msg pre" id="ev-msg"></div>
+          <div id="ev-done" hidden>
+            <p class="hint">Photo passphrase. Write it down now: it is shown only this once and isn't saved anywhere. Without it the photos in the file can't be opened.</p>
+            <div class="phrase" id="ev-phrase"></div>
+            <a class="btn primary block" id="ev-link">Save evidence file</a>
+          </div>
+        </div>
+      </div>
+
       <h2>Account</h2>
       <div class="panel">
         <div class="row">
@@ -184,7 +204,7 @@
     <a href="#settings" data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a>
   </nav>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=11"></script>
   <script>
   (function() {
     if ("serviceWorker" in navigator) {

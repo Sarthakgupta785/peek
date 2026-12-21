@@ -9,12 +9,18 @@ log = logging.getLogger(__name__)
 
 
 def add(kind, title, body="", notify=True):
+    from . import tamperlog
     ts = int(time.time())
-    db.execute("INSERT INTO events(ts, kind, title, body, pushed) VALUES(?,?,?,?,?)",
-               (ts, kind, title, body, 1 if notify else 0))
+    tamperlog.append(ts, kind, title, body, 1 if notify else 0)     # sealed into the hash chain (US31)
     log.info("EVENT [%s] %s %s", kind, title, body)
+    cp = None
+    if kind in tamperlog.ALERT_KINDS:
+        try:
+            cp = tamperlog.checkpoint("alert")                   # signed right after every security alert
+        except Exception:
+            log.exception("alert checkpoint failed")
     if notify:
-        push.queue_push(title, body, tag=kind)
+        push.queue_push(title, body, tag=kind, cp=cp)
 
 
 def recent(limit=100, before_id=None, kind=None):
