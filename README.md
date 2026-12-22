@@ -8,11 +8,15 @@ See what your PC is doing from your phone, get an alert the moment something hap
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-2563eb)
 ![Self-hosted](https://img.shields.io/badge/self--hosted-your%20PC%20only-16a34a)
 ![Cost](https://img.shields.io/badge/cost-free-16a34a)
-![Tests](https://img.shields.io/badge/automated%20tests-59%20passing-16a34a)
-![Attack tested](https://img.shields.io/badge/attack%20tested-47%20of%2047%20defended-16a34a)
+![Tests](https://img.shields.io/badge/automated%20tests-60%20passing-16a34a)
+![Attack tested](https://img.shields.io/badge/attack%20tested-50%20attacks%2C%200%20open%20problems-16a34a)
 ![License](https://img.shields.io/badge/license-MIT-64748b)
 
-[**Install**](INSTALL.md) · [Features](#-what-peek-does) · [Security](#-security-by-design) · [Attack tested](#-tested-by-cyberattacks) · [FAQ](#-known-limits) · [Roadmap](#-roadmap)
+[**Install**](INSTALL.md) · [**Try the demo**](#-try-it-first-with-made-up-data) · [Features](#-what-peek-does) · [Security](#-security-by-design) · [Attack tested](#-tested-by-cyberattacks) · [FAQ](#-faq) · [Roadmap](#-roadmap)
+
+<img src="docs/media/peek.webp" width="800" alt="Someone types a wrong password on a laptop. The webcam light turns on, Peek takes a photo, and the owner sees it on their phone.">
+
+<sub>A 3D re-creation with demo data, not real footage. <a href="docs/media/CREDITS.md">Credits</a></sub>
 
 </div>
 
@@ -28,6 +32,38 @@ You leave your laptop at home, in a hostel room or at the office. Was it turned 
 - **🛡️ Locked down.** Google sign-in limited to your Gmail, then your Peek password, then a 2FA code, then a PIN for risky actions.
 
 > Peek is for **your own** computer. If other people use it, tell them it's monitored. Peek shows "This PC is monitored" after every sign-in.
+
+<div align="center">
+<img src="docs/media/phones.png" width="900" alt="Four Peek screens on a phone: an alert that someone typed a wrong password, the intruder photo, the timeline, and the actions page.">
+
+<sub>The real app, showing demo data: the alert, the intruder photo, the timeline and the actions.</sub>
+</div>
+
+## 🎬 Try it first, with made-up data
+
+You don't need an ngrok account, a password or a phone. This opens the real Peek screens in your browser with an invented PC. You need Python 3.10 or newer and Git.
+
+**Windows**
+
+```powershell
+git clone https://github.com/Sarthakgupta785/peek.git
+cd peek
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python demo.py
+```
+
+**macOS and Linux**
+
+```bash
+git clone https://github.com/Sarthakgupta785/peek.git
+cd peek
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python demo.py
+```
+
+The demo PIN is `2468`. Lock, screenshot and camera are harmless fakes in the demo, and everything it stores is deleted when you stop it with `Ctrl+C`.
 
 ## 🚀 Install in 15 to 20 minutes
 
@@ -76,7 +112,7 @@ Peek sends a push notification when:
 ### What makes Peek different
 
 - **🧾 Tamper-evident log.** Every event is chained with a secret key, and your phone keeps signed checkpoints. If anyone edits, deletes, inserts or reorders an event, or cuts off the newest events, Peek reports it. Check it any time with `verify-log`.
-- **📦 Court-ready evidence export.** One ZIP holds the events, the signed checkpoints and a small verifier script. Anyone, such as a teacher, a hostel warden or the police, can check it offline with plain Python. If the file has been changed, the check says **NOT TRUSTWORTHY**.
+- **📦 Evidence export anyone can check.** One ZIP holds the events, the signed checkpoints and a small verifier script. Anyone, such as a teacher, a hostel warden or the police, can check it offline with plain Python. If the file has been changed, the check says **NOT TRUSTWORTHY**.
 - **🎓 Exam safe.** Before an online exam, run `pause-peek` and nothing of Peek or ngrok runs until you resume it. If an exam app (Safe Exam Browser or proctoring software) starts while Peek is running, Peek switches the remote link off and refuses screenshots until the exam app closes.
 - **👀 Idle detection without spying.** Peek only reads *how long ago* a key was pressed. It never records what was typed.
 
@@ -237,6 +273,20 @@ This file is created on the first run. Edit it, then restart Peek.
 - **iPhone:** notifications need iOS 16.4 or newer and the home-screen app.
 - **Charts:** Chart.js is loaded from a public CDN (jsDelivr). Only the library is downloaded, and none of your data is sent.
 - **Malware on the PC:** malware already running as you can read what Peek can read. No app can fully protect against that.
+
+## ❓ FAQ
+
+**Is this spyware?**
+No. Peek is for a computer you own, and it doesn't hide. It shows "This PC is monitored" after every sign-in, and every remote action appears on the PC's screen. If that notice can't be shown, Peek refuses the action. It never records what you type. Don't install it on someone else's computer.
+
+**Why does it use ngrok and Google sign-in?**
+Your phone has to reach your PC from anywhere. ngrok does that without opening a port on your router, and it puts Google sign-in, limited to your Gmail, in front of Peek. Peek itself listens only on `127.0.0.1`.
+
+**Can ngrok see my data?**
+ngrok carries the connection, so it could technically see the dashboard pages. Screenshots and photos are different: once you set the screenshot key, they're encrypted on your PC and only your phone can open them.
+
+**Does it work when the PC is off or offline?**
+No. The PC has to be on and connected to the internet for Peek to reach your phone.
 
 ## 🗺️ Roadmap
 
