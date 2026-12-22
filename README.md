@@ -12,7 +12,7 @@ See what your PC is doing from your phone, get an alert the moment something hap
 ![Attack tested](https://img.shields.io/badge/attack%20tested-50%20attacks%2C%200%20open%20problems-16a34a)
 ![License](https://img.shields.io/badge/license-MIT-64748b)
 
-[**Install**](INSTALL.md) · [**Try the demo**](#-try-it-first-with-made-up-data) · [Features](#-what-peek-does) · [Security](#-security-by-design) · [Attack tested](#-tested-by-cyberattacks) · [FAQ](#-faq) · [Roadmap](#-roadmap)
+[**Install**](INSTALL.md) · [**Try the demo**](#-try-it-first-with-made-up-data) · [Features](#-what-peek-does) · [Security](#%EF%B8%8F-security-by-design) · [Attack tested](#-tested-by-cyberattacks) · [FAQ](#-faq) · [Roadmap](#%EF%B8%8F-roadmap)
 
 <img src="docs/media/peek.webp" width="800" alt="Someone types a wrong password on a laptop. The webcam light turns on, Peek takes a photo, and the owner sees it on their phone.">
 
